@@ -1,0 +1,470 @@
+{
+  "data_frequency": {
+    "target_hz": 1.0,
+    "description": "one Polymarket order-book snapshot and one BTC price per sample"
+  },
+  "decision_frequency": {
+    "description": "every strategy is evaluated on every new sample; a signal fills at the next sample"
+  },
+  "all_time": {
+    "runs": 1,
+    "markets_observed": 1,
+    "from": 1797805297.4431071,
+    "to": 1797806703.422292,
+    "samples_per_market": 300.0,
+    "measured_hz": 1.0,
+    "arms": {
+      "momentum": {
+        "markets_played": 1,
+        "trades": 12,
+        "wins": 0,
+        "pnl": -0.335,
+        "pnl_mtm": -0.335,
+        "pnl_per_trade": -0.0279,
+        "avg_price_paid": 0.2012,
+        "max_drawdown": 0.335,
+        "proxy_settled_trades": 12
+      },
+      "momentum_inverse": {
+        "markets_played": 1,
+        "trades": 12,
+        "wins": 1,
+        "pnl": 0.186,
+        "pnl_mtm": 0.185,
+        "pnl_per_trade": 0.0155,
+        "avg_price_paid": 0.805,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 12
+      },
+      "mean_reversion": {
+        "markets_played": 1,
+        "trades": 9,
+        "wins": 0,
+        "pnl": -0.313,
+        "pnl_mtm": -0.313,
+        "pnl_per_trade": -0.0348,
+        "avg_price_paid": 0.2426,
+        "max_drawdown": 0.313,
+        "proxy_settled_trades": 9
+      },
+      "mean_reversion_inverse": {
+        "markets_played": 1,
+        "trades": 9,
+        "wins": 1,
+        "pnl": 0.196,
+        "pnl_mtm": 0.196,
+        "pnl_per_trade": 0.0218,
+        "avg_price_paid": 0.7644,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 9
+      },
+      "trend_following": {
+        "markets_played": 1,
+        "trades": 7,
+        "wins": 0,
+        "pnl": -0.01,
+        "pnl_mtm": -0.01,
+        "pnl_per_trade": -0.0014,
+        "avg_price_paid": 0.4286,
+        "max_drawdown": 0.01,
+        "proxy_settled_trades": 7
+      },
+      "trend_following_inverse": {
+        "markets_played": 1,
+        "trades": 7,
+        "wins": 0,
+        "pnl": -0.13,
+        "pnl_mtm": -0.13,
+        "pnl_per_trade": -0.0186,
+        "avg_price_paid": 0.5814,
+        "max_drawdown": 0.13,
+        "proxy_settled_trades": 7
+      },
+      "vol_breakout": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.36,
+        "pnl_mtm": -0.36,
+        "pnl_per_trade": -0.36,
+        "avg_price_paid": 0.38,
+        "max_drawdown": 0.36,
+        "proxy_settled_trades": 1
+      },
+      "vol_breakout_inverse": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.34,
+        "pnl_mtm": 0.34,
+        "pnl_per_trade": 0.34,
+        "avg_price_paid": 0.63,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      },
+      "edge_momentum": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.35,
+        "pnl_mtm": -0.35,
+        "pnl_per_trade": -0.0583,
+        "avg_price_paid": 0.405,
+        "max_drawdown": 0.35,
+        "proxy_settled_trades": 6
+      },
+      "edge_momentum_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 1,
+        "pnl": 0.23,
+        "pnl_mtm": 0.23,
+        "pnl_per_trade": 0.0383,
+        "avg_price_paid": 0.605,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 6
+      },
+      "edge_mean_reversion": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.31,
+        "pnl_mtm": -0.31,
+        "pnl_per_trade": -0.0517,
+        "avg_price_paid": 0.3633,
+        "max_drawdown": 0.31,
+        "proxy_settled_trades": 6
+      },
+      "edge_mean_reversion_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 1,
+        "pnl": 0.199,
+        "pnl_mtm": 0.199,
+        "pnl_per_trade": 0.0332,
+        "avg_price_paid": 0.6467,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 6
+      },
+      "edge_trend_following": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.1,
+        "pnl_mtm": -0.1,
+        "pnl_per_trade": -0.0167,
+        "avg_price_paid": 0.4167,
+        "max_drawdown": 0.1,
+        "proxy_settled_trades": 6
+      },
+      "edge_trend_following_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.02,
+        "pnl_mtm": -0.02,
+        "pnl_per_trade": -0.0033,
+        "avg_price_paid": 0.5933,
+        "max_drawdown": 0.02,
+        "proxy_settled_trades": 6
+      },
+      "fair_value": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.61,
+        "pnl_mtm": -0.61,
+        "pnl_per_trade": -0.61,
+        "avg_price_paid": 0.61,
+        "max_drawdown": 0.61,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v2": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v3": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v4": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "dip_bump": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.08,
+        "pnl_mtm": 0.08,
+        "pnl_per_trade": 0.08,
+        "avg_price_paid": 0.34,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      },
+      "dip_bump_no": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.08,
+        "pnl_mtm": 0.08,
+        "pnl_per_trade": 0.08,
+        "avg_price_paid": 0.43,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      }
+    }
+  },
+  "last_run": {
+    "runs": 1,
+    "markets_observed": 1,
+    "from": 1797805297.4431071,
+    "to": 1797806703.422292,
+    "samples_per_market": 300.0,
+    "measured_hz": 1.0,
+    "arms": {
+      "momentum": {
+        "markets_played": 1,
+        "trades": 12,
+        "wins": 0,
+        "pnl": -0.335,
+        "pnl_mtm": -0.335,
+        "pnl_per_trade": -0.0279,
+        "avg_price_paid": 0.2012,
+        "max_drawdown": 0.335,
+        "proxy_settled_trades": 12
+      },
+      "momentum_inverse": {
+        "markets_played": 1,
+        "trades": 12,
+        "wins": 1,
+        "pnl": 0.186,
+        "pnl_mtm": 0.185,
+        "pnl_per_trade": 0.0155,
+        "avg_price_paid": 0.805,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 12
+      },
+      "mean_reversion": {
+        "markets_played": 1,
+        "trades": 9,
+        "wins": 0,
+        "pnl": -0.313,
+        "pnl_mtm": -0.313,
+        "pnl_per_trade": -0.0348,
+        "avg_price_paid": 0.2426,
+        "max_drawdown": 0.313,
+        "proxy_settled_trades": 9
+      },
+      "mean_reversion_inverse": {
+        "markets_played": 1,
+        "trades": 9,
+        "wins": 1,
+        "pnl": 0.196,
+        "pnl_mtm": 0.196,
+        "pnl_per_trade": 0.0218,
+        "avg_price_paid": 0.7644,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 9
+      },
+      "trend_following": {
+        "markets_played": 1,
+        "trades": 7,
+        "wins": 0,
+        "pnl": -0.01,
+        "pnl_mtm": -0.01,
+        "pnl_per_trade": -0.0014,
+        "avg_price_paid": 0.4286,
+        "max_drawdown": 0.01,
+        "proxy_settled_trades": 7
+      },
+      "trend_following_inverse": {
+        "markets_played": 1,
+        "trades": 7,
+        "wins": 0,
+        "pnl": -0.13,
+        "pnl_mtm": -0.13,
+        "pnl_per_trade": -0.0186,
+        "avg_price_paid": 0.5814,
+        "max_drawdown": 0.13,
+        "proxy_settled_trades": 7
+      },
+      "vol_breakout": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.36,
+        "pnl_mtm": -0.36,
+        "pnl_per_trade": -0.36,
+        "avg_price_paid": 0.38,
+        "max_drawdown": 0.36,
+        "proxy_settled_trades": 1
+      },
+      "vol_breakout_inverse": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.34,
+        "pnl_mtm": 0.34,
+        "pnl_per_trade": 0.34,
+        "avg_price_paid": 0.63,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      },
+      "edge_momentum": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.35,
+        "pnl_mtm": -0.35,
+        "pnl_per_trade": -0.0583,
+        "avg_price_paid": 0.405,
+        "max_drawdown": 0.35,
+        "proxy_settled_trades": 6
+      },
+      "edge_momentum_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 1,
+        "pnl": 0.23,
+        "pnl_mtm": 0.23,
+        "pnl_per_trade": 0.0383,
+        "avg_price_paid": 0.605,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 6
+      },
+      "edge_mean_reversion": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.31,
+        "pnl_mtm": -0.31,
+        "pnl_per_trade": -0.0517,
+        "avg_price_paid": 0.3633,
+        "max_drawdown": 0.31,
+        "proxy_settled_trades": 6
+      },
+      "edge_mean_reversion_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 1,
+        "pnl": 0.199,
+        "pnl_mtm": 0.199,
+        "pnl_per_trade": 0.0332,
+        "avg_price_paid": 0.6467,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 6
+      },
+      "edge_trend_following": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.1,
+        "pnl_mtm": -0.1,
+        "pnl_per_trade": -0.0167,
+        "avg_price_paid": 0.4167,
+        "max_drawdown": 0.1,
+        "proxy_settled_trades": 6
+      },
+      "edge_trend_following_inverse": {
+        "markets_played": 1,
+        "trades": 6,
+        "wins": 0,
+        "pnl": -0.02,
+        "pnl_mtm": -0.02,
+        "pnl_per_trade": -0.0033,
+        "avg_price_paid": 0.5933,
+        "max_drawdown": 0.02,
+        "proxy_settled_trades": 6
+      },
+      "fair_value": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.61,
+        "pnl_mtm": -0.61,
+        "pnl_per_trade": -0.61,
+        "avg_price_paid": 0.61,
+        "max_drawdown": 0.61,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v2": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v3": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "fair_value_v4": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 0,
+        "pnl": -0.56,
+        "pnl_mtm": -0.56,
+        "pnl_per_trade": -0.56,
+        "avg_price_paid": 0.56,
+        "max_drawdown": 0.56,
+        "proxy_settled_trades": 1
+      },
+      "dip_bump": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.08,
+        "pnl_mtm": 0.08,
+        "pnl_per_trade": 0.08,
+        "avg_price_paid": 0.34,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      },
+      "dip_bump_no": {
+        "markets_played": 1,
+        "trades": 1,
+        "wins": 1,
+        "pnl": 0.08,
+        "pnl_mtm": 0.08,
+        "pnl_per_trade": 0.08,
+        "avg_price_paid": 0.43,
+        "max_drawdown": 0.0,
+        "proxy_settled_trades": 1
+      }
+    },
+    "file": "run-20261220-2221.jsonl"
+  }
+}

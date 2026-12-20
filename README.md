@@ -35,7 +35,64 @@ top of book only). Each run commits its JSONL file to `live_run/runs/` on the de
 and rewrites the block below (`python -m tyche.live.readme` does the same by hand).
 
 <!-- LIVE_STATS_START -->
-No live runs recorded yet.
+
+**1 runs, 1 markets observed** (2026-12-20 22:21 UTC to 2026-12-20 22:45 UTC). Paper trading: one share per trade, no fees, fills at the next quote.
+
+- **Data frequency:** target 1 sample per second (one Polymarket order-book snapshot and one BTC price per sample); measured 1 samples per second (300 samples per 5-minute market).
+- **Decision frequency:** every strategy is evaluated on every new sample; a signal fills at the next sample, so roughly every second.
+- Win rate is winning markets / markets the arm traded in. PnL is per share in USD; trades settled by the BTC proxy (outcome not yet published) are counted in `stats.json`.
+
+### All time (1 markets, 1 runs)
+
+| arm | markets played | trades | win rate | PnL | PnL (mark-to-market) | PnL / trade | max drawdown |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `vol_breakout_inverse` | 1 | 1 | 1/1 (100%) | +0.34 | +0.34 | +0.340 | 0.00 |
+| `edge_momentum_inverse` | 1 | 6 | 1/1 (100%) | +0.23 | +0.23 | +0.038 | 0.00 |
+| `edge_mean_reversion_inverse` | 1 | 6 | 1/1 (100%) | +0.20 | +0.20 | +0.033 | 0.00 |
+| `mean_reversion_inverse` | 1 | 9 | 1/1 (100%) | +0.20 | +0.20 | +0.022 | 0.00 |
+| `momentum_inverse` | 1 | 12 | 1/1 (100%) | +0.19 | +0.18 | +0.015 | 0.00 |
+| `dip_bump` | 1 | 1 | 1/1 (100%) | +0.08 | +0.08 | +0.080 | 0.00 |
+| `dip_bump_no` | 1 | 1 | 1/1 (100%) | +0.08 | +0.08 | +0.080 | 0.00 |
+| `trend_following` | 1 | 7 | 0/1 (0%) | -0.01 | -0.01 | -0.001 | 0.01 |
+| `edge_trend_following_inverse` | 1 | 6 | 0/1 (0%) | -0.02 | -0.02 | -0.003 | 0.02 |
+| `edge_trend_following` | 1 | 6 | 0/1 (0%) | -0.10 | -0.10 | -0.017 | 0.10 |
+| `trend_following_inverse` | 1 | 7 | 0/1 (0%) | -0.13 | -0.13 | -0.019 | 0.13 |
+| `edge_mean_reversion` | 1 | 6 | 0/1 (0%) | -0.31 | -0.31 | -0.052 | 0.31 |
+| `mean_reversion` | 1 | 9 | 0/1 (0%) | -0.31 | -0.31 | -0.035 | 0.31 |
+| `momentum` | 1 | 12 | 0/1 (0%) | -0.34 | -0.34 | -0.028 | 0.34 |
+| `edge_momentum` | 1 | 6 | 0/1 (0%) | -0.35 | -0.35 | -0.058 | 0.35 |
+| `vol_breakout` | 1 | 1 | 0/1 (0%) | -0.36 | -0.36 | -0.360 | 0.36 |
+| `fair_value_v2` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value_v3` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value_v4` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value` | 1 | 1 | 0/1 (0%) | -0.61 | -0.61 | -0.610 | 0.61 |
+
+### Last run (1 markets, `run-20261220-2221.jsonl`)
+
+| arm | markets played | trades | win rate | PnL | PnL (mark-to-market) | PnL / trade | max drawdown |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `vol_breakout_inverse` | 1 | 1 | 1/1 (100%) | +0.34 | +0.34 | +0.340 | 0.00 |
+| `edge_momentum_inverse` | 1 | 6 | 1/1 (100%) | +0.23 | +0.23 | +0.038 | 0.00 |
+| `edge_mean_reversion_inverse` | 1 | 6 | 1/1 (100%) | +0.20 | +0.20 | +0.033 | 0.00 |
+| `mean_reversion_inverse` | 1 | 9 | 1/1 (100%) | +0.20 | +0.20 | +0.022 | 0.00 |
+| `momentum_inverse` | 1 | 12 | 1/1 (100%) | +0.19 | +0.18 | +0.015 | 0.00 |
+| `dip_bump` | 1 | 1 | 1/1 (100%) | +0.08 | +0.08 | +0.080 | 0.00 |
+| `dip_bump_no` | 1 | 1 | 1/1 (100%) | +0.08 | +0.08 | +0.080 | 0.00 |
+| `trend_following` | 1 | 7 | 0/1 (0%) | -0.01 | -0.01 | -0.001 | 0.01 |
+| `edge_trend_following_inverse` | 1 | 6 | 0/1 (0%) | -0.02 | -0.02 | -0.003 | 0.02 |
+| `edge_trend_following` | 1 | 6 | 0/1 (0%) | -0.10 | -0.10 | -0.017 | 0.10 |
+| `trend_following_inverse` | 1 | 7 | 0/1 (0%) | -0.13 | -0.13 | -0.019 | 0.13 |
+| `edge_mean_reversion` | 1 | 6 | 0/1 (0%) | -0.31 | -0.31 | -0.052 | 0.31 |
+| `mean_reversion` | 1 | 9 | 0/1 (0%) | -0.31 | -0.31 | -0.035 | 0.31 |
+| `momentum` | 1 | 12 | 0/1 (0%) | -0.34 | -0.34 | -0.028 | 0.34 |
+| `edge_momentum` | 1 | 6 | 0/1 (0%) | -0.35 | -0.35 | -0.058 | 0.35 |
+| `vol_breakout` | 1 | 1 | 0/1 (0%) | -0.36 | -0.36 | -0.360 | 0.36 |
+| `fair_value_v2` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value_v3` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value_v4` | 1 | 1 | 0/1 (0%) | -0.56 | -0.56 | -0.560 | 0.56 |
+| `fair_value` | 1 | 1 | 0/1 (0%) | -0.61 | -0.61 | -0.610 | 0.61 |
+
+Raw numbers: [`live_run/stats.json`](live_run/stats.json), runs in `live_run/runs/`.
 <!-- LIVE_STATS_END -->
 
 ## Reading CI results
