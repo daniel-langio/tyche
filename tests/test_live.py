@@ -122,3 +122,28 @@ def test_timed_returns_none_when_the_request_fails():
     value, seconds = timed(lambda: 1 / 0)
     assert value is None and seconds >= 0
     assert timed(lambda x: x + 1, 2)[0] == 3
+
+def test_a_failing_strategy_is_switched_off_but_never_stops_the_others():
+    import tyche.live.paper as paper
+    rows = synthetic_market(2, 60)
+    good, bad = paper.LiveArm("momentum", "yes"), paper.LiveArm("momentum", "yes")
+    calls = {"n": 0}
+    def explode(history):
+        calls["n"] += 1
+        if calls["n"] == 5:
+            raise RuntimeError("boom")
+        return 0
+    bad.signal = explode
+    for row in rows:
+        good.on_row(row)
+        bad.on_row(row)
+    assert bad.error == "RuntimeError: boom" and calls["n"] == 5  # switched off after the first error
+    assert good.error is None and len(good.rows) == len(rows)
+
+def test_observation_rejects_an_invalid_quote_with_value_error():
+    from tyche.live.paper import observation
+    try:
+        observation(1, 100.0, 0.7, 0.6)  # bid above ask
+        assert False, "must raise"
+    except ValueError:
+        pass  # run_market catches this and drops the one sample

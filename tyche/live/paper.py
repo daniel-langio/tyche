@@ -64,11 +64,20 @@ class LiveArm:
         self.entry: float | None = None
         self.entry_ms: int | None = None
         self.trades: list[dict] = []
+        self.error: str | None = None  # a failing strategy is switched off for this market, it never stops the run
 
     def _prices(self, row: Observation) -> tuple[float, float]:
         return (row.ask, row.bid) if self.side == "yes" else (1 - row.bid, 1 - row.ask)
 
     def on_row(self, row: Observation) -> None:
+        if self.error:
+            return
+        try:
+            self._on_row(row)
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def _on_row(self, row: Observation) -> None:
         buy, sell = self._prices(row)
         if self.pending == 1 and self.entry is None:
             self.entry, self.entry_ms = buy, row.timestamp_ms
@@ -125,8 +134,13 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
         book_s.append(dq); btc_s.append(db)
         failures += (quotes is None) + (btc is None)
         ms = feed.now_ms()
+        row = None
         if quotes and btc and ms > last_ms:
-            row = observation(ms, btc, *quotes)
+            try:
+                row = observation(ms, btc, *quotes)
+            except ValueError:  # an odd quote that fails validation costs one sample
+                failures += 1
+        if row is not None:
             first_btc = first_btc if first_btc is not None else btc
             last_btc, last_ms, rows = btc, ms, rows + 1
             begin = time.perf_counter()
@@ -147,6 +161,8 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
 
 def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
     for arm in state["arms"]:
+        if arm.error:
+            write(out, {"type": "arm_error", "arm": arm.label, "market": state["slug"], "error": arm.error})
         arm.settle(up)
         for trade in arm.trades:
             write(out, {"type": "trade", "arm": arm.label, "strategy": arm.name, "side": arm.side,
