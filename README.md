@@ -6,9 +6,9 @@ Prototype de recherche et de backtesting de stratégies sur les marchés Bitcoin
 Comparer six approches : latence, retour à la moyenne, momentum, modèle probabiliste, déséquilibre du carnet et apprentissage automatique.
 
 ## Architecture
-- `tyche/data.py` : normalisation des observations Bitcoin et Polymarket.
-- `tyche/strategies.py` : signaux des six stratégies, avec implémentations exploratoires ou interfaces explicites.
-- `tyche/backtest.py` : simulation sans look-ahead, frais configurables.
+- `tyche/data/` : observations Bitcoin et Polymarket normalisées.
+- `tyche/strategies/` : six stratégies, chacune dans son propre fichier Python.
+- `tyche/backtests/` : moteur de simulation sans look-ahead et frais configurables.
 - `tests/` : tests automatisés ; `.github/workflows/ci.yml` : CI.
 
 ## Démarrage
