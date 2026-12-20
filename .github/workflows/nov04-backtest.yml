@@ -35,10 +35,3 @@ jobs:
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
           python -c "import json,sys;d=json.load(open('results/${{ matrix.bot }}.json'));d['results']=d['results'][:5];print(json.dumps(d,indent=1))" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload results to Google Drive (needs editor access; optional)
-        if: always()
-        continue-on-error: true
-        env:
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          GDRIVE_FOLDER_ID: ${{ vars.GDRIVE_FOLDER_ID }}
-        run: python -m tyche.data.gdrive upload results/*.json
