@@ -159,7 +159,21 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
     return {"window": window_start, "slug": info["slug"], "arms": arms, "first_btc": first_btc,
             "last_btc": last_btc, "rows": rows, "latency": latency, "joined_at_s": round(joined_at, 1)}
 
+SESSION = {"total": 0.0, "markets": 0}  # running totals for this job, shown in the settlement line
+
+def money(x: float) -> str:
+    return f"{'+' if x >= 0 else '-'}${abs(x):.2f}"
+
+def settlement_line(slug: str, up: bool, proxy: bool, pnl_by_arm: dict, trades: int, job_total: float) -> str:
+    head = f"settled {slug} {'Up' if up else 'Down'} ({'BTC proxy' if proxy else 'Polymarket'})"
+    if not pnl_by_arm:
+        return f"{head} | no arm traded | job total {money(job_total)}"
+    best, worst = max(pnl_by_arm, key=pnl_by_arm.get), min(pnl_by_arm, key=pnl_by_arm.get)
+    return (f"{head} | {len(pnl_by_arm)} arms traded, {trades} trades | market total {money(sum(pnl_by_arm.values()))} | "
+            f"best {best} {money(pnl_by_arm[best])} | worst {worst} {money(pnl_by_arm[worst])} | job total {money(job_total)}")
+
 def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
+    pnl_by_arm, trades = {}, 0
     for arm in state["arms"]:
         if arm.error:
             write(out, {"type": "arm_error", "arm": arm.label, "market": state["slug"], "error": arm.error})
@@ -167,9 +181,17 @@ def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
         for trade in arm.trades:
             write(out, {"type": "trade", "arm": arm.label, "strategy": arm.name, "side": arm.side,
                         "market": state["slug"], "window": state["window"], "proxy_outcome": proxy, **trade})
+        if arm.trades:
+            pnl_by_arm[arm.label] = round(sum(t["pnl"] for t in arm.trades), 4)
+            trades += len(arm.trades)
+    total = round(sum(pnl_by_arm.values()), 4)
+    SESSION["total"] += total
+    SESSION["markets"] += 1
     write(out, {"type": "market", "market": state["slug"], "window": state["window"], "rows": state["rows"],
                 "up": up, "proxy_outcome": proxy, "first_btc": state["first_btc"], "last_btc": state["last_btc"],
-                "latency": state.get("latency"), "joined_at_s": state.get("joined_at_s")})
+                "latency": state.get("latency"), "joined_at_s": state.get("joined_at_s"),
+                "pnl_total": total, "pnl_by_arm": pnl_by_arm, "trades": trades})
+    print(settlement_line(state["slug"], up, proxy, pnl_by_arm, trades, SESSION["total"]), flush=True)
 
 def settle_pending(pending: list, out: Path, force: bool = False) -> list:
     still = []

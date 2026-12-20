@@ -147,3 +147,27 @@ def test_observation_rejects_an_invalid_quote_with_value_error():
         assert False, "must raise"
     except ValueError:
         pass  # run_market catches this and drops the one sample
+
+def test_settlement_line_and_market_pnl(tmp_path):
+    import io, json
+    from contextlib import redirect_stdout
+    import tyche.live.paper as paper
+    rows = synthetic_market(1, 60)
+    winner, loser, idle = paper.LiveArm("fair_value", "yes"), paper.LiveArm("momentum", "yes"), paper.LiveArm("dip_bump", "yes")
+    winner.entry, winner.rows = 0.40, rows   # held YES at 0.40
+    loser.entry, loser.rows = 0.70, rows
+    idle.rows = rows
+    state = {"arms": [winner, loser, idle], "slug": "btc-updown-5m-1", "window": 1, "rows": 60,
+             "first_btc": 100.0, "last_btc": 101.0, "latency": None, "joined_at_s": 0.0}
+    paper.SESSION.update(total=1.0, markets=0)
+    out = tmp_path / "run.jsonl"
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        paper.finish(state, True, False, out)
+    line = buf.getvalue()
+    assert "settled btc-updown-5m-1 Up (Polymarket)" in line and "2 arms traded, 2 trades" in line
+    assert "market total +$0.90" in line and "best fair_value +$0.60" in line and "worst momentum +$0.30" in line
+    assert "job total +$1.90" in line
+    market = [json.loads(x) for x in out.read_text().splitlines() if '"type":"market"' in x][0]
+    assert market["pnl_total"] == 0.9 and market["pnl_by_arm"] == {"fair_value": 0.6, "momentum": 0.3} and market["trades"] == 2
+    assert "no arm traded" in paper.settlement_line("m", False, True, {}, 0, -0.5) and "-$0.50" in paper.settlement_line("m", False, True, {}, 0, -0.5)
