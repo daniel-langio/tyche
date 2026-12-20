@@ -45,6 +45,6 @@ def test_stream_stops_at_limit():
         for n in range(10):
             pulled.append(n)
             yield f"m{n}", text
-    report = stream(markets(), "trend_following", limit=3)
-    assert report["tested_markets"] == 3
+    reports = stream(markets(), ["trend_following", "momentum", "mean_reversion"], limit=3)
+    assert {r["tested_markets"] for r in reports.values()} == {3}
     assert len(pulled) == 3  # lazy: never fetched market 4
