@@ -3,9 +3,10 @@
 Env: GOOGLE_SERVICE_ACCOUNT_JSON (service-account key JSON), GDRIVE_FOLDER_ID
 (folder shared with the service account).
 Usage: python -m tyche.data.gdrive upload data/downloads/*.zip
-       python -m tyche.data.gdrive download data/raw
+       python -m tyche.data.gdrive download [dest] [folder_id] [sample]
 """
 import json
+from collections import Counter
 import os
 import sys
 from pathlib import Path
@@ -28,9 +29,13 @@ def upload(paths, folder_id=None):
                              supportsAllDrives=True).execute()
         print("uploaded", p.name)
 
-def download(destination="data/raw", folder_id=None):
-    """Mirror the Drive folder tree (e.g. Tyche/data/raw) into destination."""
+def download(destination=".", folder_id=None, sample=0):
+    """Mirror the Drive folder (Tyche/ -> data/raw/<day>/btc-updown-5m-*/) into destination.
+
+    sample>0 keeps only that many market folders per day (orderbooks are ~25 MB each).
+    """
     drive = _service()
+    seen = Counter()
     def walk(folder, dest):
         dest.mkdir(parents=True, exist_ok=True)
         q = f"'{folder}' in parents and trashed=false"
@@ -40,6 +45,10 @@ def download(destination="data/raw", folder_id=None):
                                    pageToken=page, supportsAllDrives=True,
                                    includeItemsFromAllDrives=True).execute()
             for f in r["files"]:
+                if sample and f["name"].startswith("btc-updown-5m-"):
+                    if seen[folder] >= sample:
+                        continue
+                    seen[folder] += 1
                 if f["mimeType"] == "application/vnd.google-apps.folder":
                     walk(f["id"], dest / f["name"])
                 elif not f["mimeType"].startswith("application/vnd.google-apps"):
@@ -54,4 +63,8 @@ def download(destination="data/raw", folder_id=None):
 
 if __name__ == "__main__":
     cmd, *rest = sys.argv[1:]
-    upload(rest) if cmd == "upload" else download(*rest)
+    if cmd == "upload":
+        upload(rest)
+    else:
+        a = rest + [None] * (2 - len(rest))
+        download(a[0] or ".", a[1], int(rest[2]) if len(rest) > 2 else 0)
