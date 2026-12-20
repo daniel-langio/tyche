@@ -6,6 +6,8 @@ on:
       - 'tyche/backtests/stream_day.py'
       - 'tyche/backtests/mixed*.py'
       - 'tyche/backtests/engine.py'
+      - 'tyche/backtests/run_day.py'
+      - 'tyche/strategies/**'
       - 'tyche/data/drive_sync.py'
       - '.github/workflows/stream-backtest.yml'
 jobs:

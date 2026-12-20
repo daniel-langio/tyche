@@ -10,7 +10,7 @@ from pathlib import Path
 from ..data.drive_sync import iter_markets
 from ..data.historical import load_market_csv
 from .engine import backtest
-from .run_day import STRATEGIES
+from .run_day import STRATEGIES, make_signal
 
 def _variants(strategies):
     for k in strategies:
@@ -34,8 +34,8 @@ def stream(markets, strategies, limit: int = 50) -> dict:
         tested += 1
         line = []
         for vname, k, side in variants:
-            def signal():
-                return STRATEGIES[k]() if k == "trend_following" else STRATEGIES[k]
+            def signal(k=k):
+                return make_signal(k)
             log = []
             mtm = backtest(rows, signal(), side=side, log=log)
             settled = backtest(rows, signal(), side=side, settle=True)

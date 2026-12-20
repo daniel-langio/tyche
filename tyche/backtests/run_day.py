@@ -12,12 +12,19 @@ from .engine import backtest
 from ..strategies.momentum import momentum
 from ..strategies.mean_reversion import mean_reversion
 from ..strategies.trend_following import TrendFollowing
+from ..strategies.early_stable import EarlyStable
 
 STRATEGIES = {
     "momentum": momentum,
     "mean_reversion": mean_reversion,
     "trend_following": TrendFollowing,
+    "early_stable": EarlyStable,
 }
+
+def make_signal(name: str):
+    """Stateful strategies are classes and get a fresh instance per market."""
+    f = STRATEGIES[name]
+    return f() if isinstance(f, type) else f
 
 def run(root: Path, date: str, strategy: str, count: int = 250) -> dict:
     if strategy not in STRATEGIES:
@@ -35,7 +42,7 @@ def run(root: Path, date: str, strategy: str, count: int = 250) -> dict:
             missing.append(market)
             continue
         rows = load_market_csv(path)
-        signal = STRATEGIES[strategy]() if strategy == "trend_following" else STRATEGIES[strategy]
+        signal = make_signal(strategy)
         pnl = backtest(rows, signal)
         results.append({"market": market, "pnl_per_share_usd": round(pnl, 8), "observations": len(rows)})
     return {"date": date, "strategy": strategy, "requested_markets": count,

@@ -7,12 +7,11 @@ Always evaluate on markets that were not used in fit().
 """
 from collections import defaultdict
 from .engine import backtest
-from .run_day import STRATEGIES
+from .run_day import STRATEGIES, make_signal
 
 ARMS = [(k, side) for k in STRATEGIES for side in ("yes", "no")]  # "no" = inverse
 
-def _signal(name):
-    return STRATEGIES[name]() if name == "trend_following" else STRATEGIES[name]
+_signal = make_signal
 
 def bucket(rows, i):
     """Situation at decision tick i, using rows[:i] only."""
