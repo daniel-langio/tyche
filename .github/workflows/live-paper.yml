@@ -1,7 +1,8 @@
 name: Live paper trading
 # Paper trading only: reads public Polymarket and BTC prices, places no orders, needs no secrets.
 # A job may run at most 6 hours, so a new one starts every 6 hours (4 per day) and commits its
-# trades to the live-results branch. Summaries: python -m tyche.live.report runs/*.jsonl
+# trades to live_run/runs/ on the default branch, plus a refreshed live_run/SUMMARY.txt.
+# Pushes made with GITHUB_TOKEN do not trigger other workflows, so these commits do not start CI.
 on:
   schedule:
     - cron: '0 */6 * * *'
@@ -35,22 +36,21 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           python -m tyche.live.report results/live/*.jsonl >> "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: Commit results to the live-results branch
-        if: always()
+      - name: Commit results to live_run/
+        if: always() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
           set -e
-          repo="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git clone --quiet --depth 1 --branch live-results "$repo" results-wt 2>/dev/null || {
-            mkdir results-wt && git -C results-wt init -q -b live-results && git -C results-wt remote add origin "$repo"; }
-          mkdir -p results-wt/runs
-          cp results/live/*.jsonl results-wt/runs/
-          cd results-wt
+          mkdir -p live_run/runs
+          cp results/live/*.jsonl live_run/runs/
+          python -m tyche.live.report live_run/runs/*.jsonl > live_run/SUMMARY.txt
           git config user.name "tyche-live"
           git config user.email "tyche-live@users.noreply.github.com"
-          git add runs
+          git add live_run
           git commit -q -m "live paper results $STAMP" || exit 0
-          for attempt in 1 2 3; do
-            git push -q origin live-results && exit 0
-            git pull -q --rebase origin live-results
+          for attempt in 1 2 3 4 5; do
+            git push -q origin HEAD:${{ github.event.repository.default_branch }} && exit 0
+            git pull -q --rebase origin ${{ github.event.repository.default_branch }}
+            python -m tyche.live.report live_run/runs/*.jsonl > live_run/SUMMARY.txt
+            git add live_run && git commit -q --amend --no-edit
           done
           exit 1

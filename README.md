@@ -31,5 +31,5 @@ Les flux API temps réel, l'archivage Parquet et les modèles entraînés resten
 Polymarket BTC 5-minute Up/Down markets, 4 jobs per day of up to 335 minutes each. It only reads public
 prices (Polymarket gamma and CLOB book, Binance/Coinbase BTC spot), places **no orders** and needs no secrets.
 Fills follow the backtest engine (signal on the rows seen so far, fill at the next quote; one share; no fees,
-top of book only). Each run commits a JSONL file to the `live-results` branch;
-`python -m tyche.live.report runs/*.jsonl` prints one row per arm.
+top of book only). Each run commits its JSONL file to `live_run/runs/` on the default branch and refreshes `live_run/SUMMARY.txt`
+(one row per arm); `python -m tyche.live.report live_run/runs/*.jsonl` rebuilds it.
