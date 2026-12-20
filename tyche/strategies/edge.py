@@ -62,6 +62,11 @@ class Features:
                 "gap": r.btc_price - self.open, "flips": self.flips,
                 "mid_chg_10": (r.bid + r.ask) / 2 - ref}
 
+    def extreme_since(self, seconds: float, low: bool = True) -> float | None:
+        """Lowest (or highest) BTC price seen in the last `seconds` (within the tracked window)."""
+        prices = [p for t, p, _ in self.hist if t >= self.t - seconds]
+        return (min(prices) if low else max(prices)) if prices else None
+
     def price_ago(self, seconds: float) -> float | None:
         for t, price, _ in reversed(self.hist):
             if t <= self.t - seconds:
@@ -211,3 +216,57 @@ class VolBreakout:
             return 0
         z = (rows[-1].btc_price - past) / (x["sigma"] * sqrt(self.lookback))
         return (z > self.k) - (z < -self.k)
+
+
+class CheapReversal:
+    """Buy a cheap token when BTC bounces off a recent extreme, keep it for a big multiple.
+
+    Adapted from a video method (cheap shares near 21c bought on a reversal, redeemed near
+    $1) to 5-minute markets. Buy once when all hold, for the traded token:
+      - its ask is at most `cheap`;
+      - cushion: BTC-implied probability of that side beats the ask by `min_edge`;
+      - bounce: BTC moved at least `bounce` standard deviations off its low (Up side) or
+        high (Down side) of the last `bounce_secs`, and is still moving that way over 5s;
+      - at least `min_elapsed` seconds in and a spread of `max_spread` or less.
+    Sell when the bid reaches `target_mult` times the entry price (capped at 0.99);
+    otherwise hold to settlement. direction=1 trades YES, -1 trades NO.
+    """
+
+    def __init__(self, direction: int = 1, cheap: float = 0.25, min_edge: float = 0.10,
+                 bounce_secs: float = 30, bounce: float = 1.0, target_mult: float = 3.0,
+                 min_elapsed: float = 15, max_spread: float = 0.06) -> None:
+        if direction not in (1, -1) or not 0 < cheap < 1 or target_mult <= 1 or bounce_secs > 60:
+            raise ValueError("Invalid direction, cheap, target_mult or bounce_secs")
+        self.direction, self.cheap, self.min_edge = direction, cheap, min_edge
+        self.bounce_secs, self.bounce, self.target_mult = bounce_secs, bounce, target_mult
+        self.min_elapsed, self.max_spread = min_elapsed, max_spread
+        self.features, self.entry, self.done = Features(), None, False
+
+    def __call__(self, rows: Sequence[Observation]) -> int:
+        if not rows or self.done:
+            return 0
+        x, last = self.features.update(rows), rows[-1]
+        buy, sell = (last.ask, last.bid) if self.direction == 1 else (1 - last.bid, 1 - last.ask)
+        if self.entry is not None:
+            if sell >= min(self.entry * self.target_mult, 0.99):
+                self.done = True
+                return -1
+            return 1
+        if not x or x["implied"] is None or x["elapsed"] < self.min_elapsed or x["spread"] > self.max_spread:
+            return 0
+        fair = x["implied"] if self.direction == 1 else 1 - x["implied"]
+        extreme = self.features.extreme_since(self.bounce_secs, low=self.direction == 1)
+        recent = self.features.price_ago(5)
+        if buy > self.cheap or fair - buy < self.min_edge or extreme is None or recent is None or x["sigma"] <= 0:
+            return 0
+        move = (last.btc_price - extreme) if self.direction == 1 else (extreme - last.btc_price)
+        turning = last.btc_price > recent if self.direction == 1 else last.btc_price < recent
+        if turning and move / (x["sigma"] * self.bounce_secs ** 0.5) >= self.bounce:
+            self.entry = buy
+            return 1
+        return 0
+
+
+class CheapReversalNo(CheapReversal):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)

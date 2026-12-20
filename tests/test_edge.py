@@ -94,3 +94,41 @@ def test_v2_skips_a_choppy_btc():
 
 def test_v2_registered_with_native_sides():
     assert sides("fair_value_v2") == ("yes",) and sides("fair_value_v2_no") == ("no",)
+
+# --- cheap_reversal ---------------------------------------------------------
+from tyche.strategies.edge import CheapReversal, CheapReversalNo
+
+def v_shape(s):  # noise, fall to a low around s=60, then a sharp bounce
+    base = 100 - (0.4 * s if s < 60 else 0.4 * 60 - 0.9 * (s - 60))
+    return wiggle(s) + base
+
+def test_cheap_reversal_waits_for_the_bounce_and_holds_to_settlement():
+    rows = market(lambda s: wiggle(s) + 100 - (0.4 * s if s < 60 else 24 - 1.4 * (s - 60)), lambda s: 0.2, 200)
+    log = []
+    pnl = backtest(rows, CheapReversal(target_mult=10), settle=True, log=log)  # 10x is never reached: held to the end
+    assert len(log) == 1 and log[0][0] > 60  # entered after the low, not during the fall
+    assert pnl > 0.7  # BTC finished above its start, so the cheap YES share paid $1
+
+def test_cheap_reversal_takes_profit_at_the_multiple():
+    # YES ask 0.20 until the bounce, then the quote jumps to 0.70 (3.5x)
+    rows = market(lambda s: wiggle(s) + 100 - (0.4 * s if s < 60 else 24 - 1.4 * (s - 60)),
+                  lambda s: 0.2 if s < 100 else 0.7, 200)
+    log = []
+    backtest(rows, CheapReversal(), log=log)
+    assert len(log) == 1 and log[0][1] < len(rows) - 1  # sold on the target, not at the end
+
+def test_cheap_reversal_ignores_expensive_tokens_and_falling_markets():
+    rows = market(lambda s: wiggle(s) + 100 - (0.4 * s if s < 60 else 24 - 1.4 * (s - 60)), lambda s: 0.6, 200)
+    log = []
+    backtest(rows, CheapReversal(), log=log)
+    assert not log  # ask 0.60 is not cheap
+    falling = market(lambda s: wiggle(s) + 100 - 0.4 * s, lambda s: 0.2, 200)
+    backtest(falling, CheapReversal(), log=log)
+    assert not log  # no bounce, no entry
+
+def test_cheap_reversal_no_mirrors_it_for_the_down_token():
+    rows = market(lambda s: wiggle(s) + 100 + (0.4 * s if s < 60 else 24 - 1.4 * (s - 60)), lambda s: 0.8, 200)
+    log = []
+    backtest(rows, CheapReversalNo(target_mult=10), side="no", settle=True, log=log)
+    assert len(log) == 1 and log[0][0] > 60  # NO ask = 1 - bid = 0.21, bought after BTC turned down
+    assert sides("cheap_reversal_no") == ("no",)
