@@ -1,6 +1,6 @@
 from tyche.data import Observation
 from tyche.strategies import momentum, mean_reversion, probability_edge, order_book_imbalance
-from tyche.backtest import backtest
+from tyche.backtests import backtest
 
 
 def row(t, btc, bid=0.4, ask=0.5):
