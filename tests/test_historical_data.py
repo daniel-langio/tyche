@@ -9,15 +9,15 @@ ROOT = Path(__file__).resolve().parents[1] / "datasets" / "polymarket"
 
 def test_loader_rejects_missing_fields(tmp_path):
     path = tmp_path / "invalid.csv"
-    path.write_text("timestamp_ms,btc_price\\n1,100\\n", encoding="utf-8")
+    path.write_text("timestamp_ms,btc_price\n1,100\n", encoding="utf-8")
     with pytest.raises(ValueError, match="CSV must include"):
         load_market_csv(path)
 
 def test_loader_rejects_nonmonotonic_quotes(tmp_path):
     path = tmp_path / "unordered.csv"
     path.write_text(
-        "timestamp_ms,btc_price,market_probability,bid,ask\\n"
-        "2,100,0.5,0.4,0.6\\n1,101,0.5,0.4,0.6\\n",
+        "timestamp_ms,btc_price,market_probability,bid,ask\n"
+        "2,100,0.5,0.4,0.6\n1,101,0.5,0.4,0.6\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="timestamps must increase"):
