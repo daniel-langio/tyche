@@ -25,6 +25,10 @@ pytest
 
 Les flux API temps réel, l'archivage Parquet et les modèles entraînés restent à intégrer. Le prototype n'est pas un bot de trading en production. Les backtests ne garantissent aucun profit : liquidité, spread, frais, latence et résolution des marchés doivent être pris en compte.
 
+## License
+
+Draft [Tyche Profit-Share License](LICENSE): free for research, backtesting and paper trading; a 50% share of net profit for real-money use. Source-available, not open source. Not legal advice; see the PR discussion before relying on it.
+
 ## Live paper trading
 
 `.github/workflows/live-paper.yml` runs every strategy (and its NO/inverse variants, 30 arms) on live
