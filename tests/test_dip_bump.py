@@ -47,24 +47,33 @@ def test_no_side_trades_the_other_token():
     assert sides("dip_bump_no") == ("no",) and "dip_bump" in STRATEGIES
 
 
-def test_turn_mode_waits_for_the_rebound_not_the_low():
-    # open 0.50, dip to 0.30, rebound: low-mode buys at the dip, turn-mode only after the price turns up
-    rows = series((0.5, 12), (0.45, 2), (0.35, 3), (0.30, 6), (0.31, 2), (0.33, 2), (0.36, 2), (0.45, 8))
+def ramp(start, step, n):
+    return [(round(start + step * k, 4), 1) for k in range(1, n + 1)]
+
+def test_turn_mode_waits_for_a_sustained_climb_not_the_low():
+    # open 0.50, dip to 0.30, then a steady climb of 0.4c per second
+    rows = series((0.5, 12), (0.45, 2), (0.35, 3), (0.30, 4), *ramp(0.30, 0.004, 12), (0.45, 8))
     low_log, turn_log = [], []
     backtest(rows, DipBump(), log=low_log)
     backtest(rows, DipBumpTurn(), log=turn_log)
-    assert low_log and turn_log and turn_log[0][0] > low_log[0][0]  # turn enters later, after the low
+    assert low_log and turn_log and turn_log[0][0] >= low_log[0][0] + 10  # enters 10+ seconds after the low
     assert backtest(rows, DipBumpTurn()) > 0
+
+def test_turn_mode_ignores_a_one_tick_uptick():
+    # a single up-tick after the low is not a trend
+    log = []
+    backtest(series((0.5, 12), (0.30, 6), (0.32, 1), (0.30, 1), (0.31, 1), (0.30, 20)), DipBumpTurn(), log=log)
+    assert not log
 
 def test_turn_mode_skips_a_falling_market():
     log = []
     backtest(series((0.5, 12), (0.45, 3), (0.40, 3), (0.35, 3), (0.30, 3), (0.25, 3), (0.20, 30)), DipBumpTurn(), log=log)
-    assert not log  # never turns up, so never buys
+    assert not log  # never climbs, so never buys
 
 def test_turn_mode_skips_when_the_bump_is_already_spent():
     # dips to 0.30, then jumps straight to 0.40 (10c above the low): the bump has already happened
     log = []
-    backtest(series((0.5, 12), (0.30, 8), (0.40, 30)), DipBumpTurn(slope_secs=3), log=log)
+    backtest(series((0.5, 12), (0.30, 8), (0.40, 30)), DipBumpTurn(), log=log)
     assert not log
 
 def test_turn_variants_registered():

@@ -6,9 +6,10 @@ Buy rule (all must hold, evaluated on the traded token's ask):
   3. the ask is at least `drop` below the token's opening price (mid of the first row);
   4. entry timing, by `mode`:
      "low"  - the ask is the lowest seen so far (buy at the low);
-     "turn" - the reversal is in flight: the market already dipped `drop` below the open,
-              the ask is at least `confirm` above that low, it rose over the last
-              `slope_secs`, and the rise from the low is still smaller than `bump`
+     "turn" - an uptrend is in flight: the market already dipped `drop` below the open,
+              the price has been climbing for at least `trend_secs` since its low, at least
+              `up_share` of its moves since the low were up (over `min_moves` or more), it is
+              `confirm` or more above the low, and that rise is still smaller than `bump`
               (the bump is ahead, not already spent).
 Sell rule: the bid reaches entry ask + `bump` (first bump), or `exit_secs` (default 3:00)
 is reached, whichever comes first. At most one round trip per market.
@@ -23,13 +24,17 @@ class DipBump:
 
     def __init__(self, direction: int = 1, drop: float = 0.10, bump: float = 0.05,
                  min_elapsed: float = 10, max_spread: float = 0.06, exit_secs: float = 180,
-                 mode: str = "low", confirm: float = 0.01, slope_secs: float = 5) -> None:
+                 mode: str = "low", confirm: float = 0.02, trend_secs: float = 10,
+                 up_share: float = 0.6, min_moves: int = 3) -> None:
         if direction not in (1, -1) or drop <= 0 or bump <= 0 or not min_elapsed < exit_secs:
             raise ValueError("Invalid direction, drop, bump or times")
-        if mode not in ("low", "turn") or confirm < 0 or slope_secs <= 0:
-            raise ValueError("Invalid mode, confirm or slope_secs")
-        self.mode, self.confirm, self.slope_secs = mode, confirm, slope_secs
-        self.history: list = []  # (seconds, buy price) of every row seen
+        if mode not in ("low", "turn") or confirm < 0 or trend_secs <= 0 or not 0 < up_share <= 1:
+            raise ValueError("Invalid mode, confirm, trend_secs or up_share")
+        self.mode, self.confirm, self.trend_secs = mode, confirm, trend_secs
+        self.up_share, self.min_moves = up_share, min_moves
+        self.low_time = 0.0                    # when the lowest price was last touched
+        self.ups = self.downs = 0              # moves since that low
+        self.prev: float | None = None
         self.direction, self.drop, self.bump = direction, drop, bump
         self.min_elapsed, self.max_spread, self.exit_secs = min_elapsed, max_spread, exit_secs
         self.opening: float | None = None  # traded token's mid on the first row
@@ -48,9 +53,13 @@ class DipBump:
         buy, sell = self._prices(last)
         if self.opening is None:
             self.opening = (buy + sell) / 2
-        self.lowest = buy if self.lowest is None else min(self.lowest, buy)
         elapsed = (last.timestamp_ms - rows[0].timestamp_ms) / 1000
-        self.history.append((elapsed, buy))
+        if self.lowest is None or buy <= self.lowest:
+            self.lowest, self.low_time, self.ups, self.downs = buy, elapsed, 0, 0
+        elif self.prev is not None:
+            self.ups += buy > self.prev
+            self.downs += buy < self.prev
+        self.prev = buy
         if self.entry is not None:
             if sell >= self.entry + self.bump or elapsed >= self.exit_secs:
                 self.done = True
@@ -67,9 +76,10 @@ class DipBump:
             return buy <= self.opening - self.drop and buy <= self.lowest
         if self.lowest > self.opening - self.drop:  # no real dip yet
             return False
-        ago = next((p for t, p in reversed(self.history) if t <= elapsed - self.slope_secs), None)
-        return (ago is not None and buy > ago and buy >= self.lowest + self.confirm
-                and buy - self.lowest < self.bump)
+        moves = self.ups + self.downs
+        return (elapsed - self.low_time >= self.trend_secs and moves >= self.min_moves
+                and self.ups / moves >= self.up_share
+                and self.confirm <= buy - self.lowest < self.bump)
 
 
 class DipBumpNo(DipBump):
