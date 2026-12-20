@@ -41,8 +41,11 @@ def test_best_quotes_takes_the_best_level_whatever_the_order():
     book = {"bids": [{"price": "0.07"}, {"price": "0.51"}, {"price": "0.09"}],
             "asks": [{"price": "0.99"}, {"price": "0.52"}, {"price": "0.60"}]}
     assert feed.best_quotes(book) == (0.51, 0.52)
-    assert feed.best_quotes({"bids": [], "asks": [{"price": "0.5"}]}) is None
+    assert feed.best_quotes({"bids": [], "asks": []}) is None
     assert feed.best_quotes({"bids": [{"price": "0.6"}], "asks": [{"price": "0.5"}]}) is None  # crossed
+    # a decided market empties one side: YES collapsing has no bids, YES certain has no asks
+    assert feed.best_quotes({"bids": [], "asks": [{"price": "0.01"}]}) == (0.0, 0.01)
+    assert feed.best_quotes({"bids": [{"price": "0.99"}], "asks": []}) == (0.99, 1.0)
 
 def test_outcome_parsing():
     market = {"closed": True, "outcomes": '["Up", "Down"]', "outcomePrices": '["1", "0"]'}

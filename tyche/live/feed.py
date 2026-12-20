@@ -19,12 +19,16 @@ def get_json(url: str, timeout: float = 5.0):
         return json.loads(response.read())
 
 def best_quotes(book: dict) -> tuple[float, float] | None:
-    """(best bid, best ask) from a CLOB book. The API does not sort levels, so take max/min."""
+    """(best bid, best ask) from a CLOB book. The API does not sort levels, so take max/min.
+
+    Once a market is decided one side of its book empties (a collapsing YES has no bids, a certain one
+    has no asks). Empty bids mean a bid of 0 and empty asks an ask of 1, so those rows are kept; only a
+    book with no levels at all, or a crossed one, gives no quote."""
     bids = [float(level["price"]) for level in book.get("bids", [])]
     asks = [float(level["price"]) for level in book.get("asks", [])]
-    if not bids or not asks:
+    if not bids and not asks:
         return None
-    bid, ask = max(bids), min(asks)
+    bid, ask = (max(bids) if bids else 0.0), (min(asks) if asks else 1.0)
     return (bid, ask) if 0 <= bid <= ask <= 1 else None
 
 def market_info(window_start: int) -> dict:
