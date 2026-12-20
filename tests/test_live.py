@@ -79,3 +79,71 @@ def test_arm_set_covers_every_strategy_side():
     labels = [a.label for a in make_arms()]
     assert len(labels) == len(set(labels)) == sum(len(sides(n)) for n in STRATEGIES)
     assert observation(5, 100.0, 0.4, 0.5).market_probability == 0.45
+
+def test_next_utc_midnight_is_a_market_window_start():
+    from tyche.live.paper import WINDOW, next_utc_midnight
+    day = 1797811200  # 2026-12-21 00:00:00 UTC
+    assert next_utc_midnight(day - 1) == day
+    assert next_utc_midnight(day) == day + 86400  # strictly after
+    assert next_utc_midnight(day - 3600 * 5) == day and day % WINDOW == 0
+
+def test_parse_window_accepts_keyword_unix_and_offset_times():
+    from tyche.live.paper import parse_window
+    day = 1797811200  # 2026-12-21 00:00 UTC
+    assert parse_window("next-midnight", day - 10) == day
+    assert parse_window(str(day), 0) == day
+    assert parse_window("2026-12-21T00:00:00+00:00", 0) == day
+    assert parse_window("2026-12-21T03:00:00+03:00", 0) == day  # the same instant, written in UTC+3
+    try:
+        parse_window("2026-12-21T00:01:00+00:00", 0)
+        assert False, "must reject a time that is not a market open"
+    except SystemExit:
+        pass
+
+def test_parse_window_next_and_now_use_modulo():
+    from tyche.live.paper import parse_window
+    base = 1797802200  # a 5-minute boundary
+    assert parse_window("now", base + 137) == base
+    assert parse_window("next", base + 137) == base + 300
+    assert parse_window("next", base) == base + 300  # strictly ahead, never more than 5 minutes away
+    assert 0 < parse_window("next", base + 299.9) - (base + 299.9) <= 300
+
+def test_latency_summary_and_line():
+    from tyche.live.paper import latency_line, percentile, summarize_latency
+    assert percentile([], .5) is None and percentile([1.0], .95) == 1.0
+    assert percentile([0.1, 0.2, 0.3, 0.4, 0.5], .5) == 0.3
+    lat = summarize_latency([0.5, 0.6, 0.55, 0.9], [1.0, 0.9, 1.1, 1.0], [0.002, 0.0015, 0.0018], [1.0, 1.05, 0.98], 1, 8)
+    assert lat["book_median_s"] == 0.6 and lat["btc_median_s"] == 1.0 and lat["arms_median_ms"] == 1.8
+    assert lat["interval_median_s"] == 1.0 and lat["failed_requests"] == 1 and lat["requests"] == 8
+    assert "book median 0.6s" in latency_line(lat) and "1/8 requests failed" in latency_line(lat)
+
+def test_timed_returns_none_when_the_request_fails():
+    from tyche.live.paper import timed
+    value, seconds = timed(lambda: 1 / 0)
+    assert value is None and seconds >= 0
+    assert timed(lambda x: x + 1, 2)[0] == 3
+
+def test_a_failing_strategy_is_switched_off_but_never_stops_the_others():
+    import tyche.live.paper as paper
+    rows = synthetic_market(2, 60)
+    good, bad = paper.LiveArm("momentum", "yes"), paper.LiveArm("momentum", "yes")
+    calls = {"n": 0}
+    def explode(history):
+        calls["n"] += 1
+        if calls["n"] == 5:
+            raise RuntimeError("boom")
+        return 0
+    bad.signal = explode
+    for row in rows:
+        good.on_row(row)
+        bad.on_row(row)
+    assert bad.error == "RuntimeError: boom" and calls["n"] == 5  # switched off after the first error
+    assert good.error is None and len(good.rows) == len(rows)
+
+def test_observation_rejects_an_invalid_quote_with_value_error():
+    from tyche.live.paper import observation
+    try:
+        observation(1, 100.0, 0.7, 0.6)  # bid above ask
+        assert False, "must raise"
+    except ValueError:
+        pass  # run_market catches this and drops the one sample

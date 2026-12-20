@@ -1,0 +1,76 @@
+name: Live midnight market test
+# Pre-merge test of the scheduled live job, limited to ONE market. GitHub only fires `schedule:` from the
+# default branch, so this job is started by the PR (or by hand) and runs the same steps as live-paper.yml
+# for a single market, then dry-runs the commit step. By default it does not wait for a fixed clock time:
+# it takes the next 5-minute market, found with modulo (at most 5 minutes away). For a specific market use
+# workflow_dispatch with `target`: `next`, `now` (the open market), `next-midnight` (00:00 UTC) or an ISO
+# time with offset on a 5-minute boundary, e.g. 2026-12-21T00:00:00+03:00.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Market to trade: next (default), now, next-midnight (00:00 UTC) or an ISO time with offset"
+        default: next
+  pull_request:
+    paths:
+      - '.github/workflows/live-midnight-test.yml'
+      - 'tyche/live/**'
+concurrency:
+  group: live-midnight-test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  midnight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - name: Wait for the target market and paper trade it
+        run: python -m tyche.live.paper --window-start "${{ inputs.target || 'next' }}" --late join --settle-wait 150 --out results/live/midnight-test.jsonl
+      - name: Check the single market end to end
+        run: |
+          python - <<'PY'
+          import json
+          recs = [json.loads(l) for l in open("results/live/midnight-test.jsonl")]
+          markets = [r for r in recs if r["type"] == "market"]
+          trades = [r for r in recs if r["type"] == "trade"]
+          skips = [r for r in recs if r["type"] == "skip"]
+          print("markets", len(markets), "trades", len(trades), "skips", skips)
+          assert len(markets) == 1, "expected exactly one market"
+          m = markets[0]
+          print("slug", m["market"], "samples", m["rows"], "up", m["up"], "outcome from BTC proxy:", m["proxy_outcome"])
+          assert m["rows"] >= 200, "too few samples for a 5-minute market"
+          lat = m["latency"]
+          print("joined", m["joined_at_s"], "s after the open")
+          print("latency", lat)
+          assert lat and lat["book_median_s"] is not None and lat["arms_median_ms"] is not None, "latency missing"
+          assert lat["failed_requests"] <= 0.1 * lat["requests"], "more than 10% of the feed requests failed"
+          md = ["### Single market test", "", f"`{m['market']}` joined {m['joined_at_s']} s after the open, {m['rows']} samples, outcome from " + ("BTC proxy" if m["proxy_outcome"] else "Polymarket"), "",
+                "| measure | value |", "|---|---|",
+                f"| Polymarket book request, median / p95 | {lat['book_median_s']} s / {lat['book_p95_s']} s |",
+                f"| BTC price request, median / p95 | {lat['btc_median_s']} s / {lat['btc_p95_s']} s |",
+                f"| all {len(set(t['arm'] for t in trades)) or 30} arms per sample, median / p95 | {lat['arms_median_ms']} ms / {lat['arms_p95_ms']} ms |",
+                f"| time between samples (data frequency), median / p95 | {lat['interval_median_s']} s / {lat['interval_p95_s']} s |",
+                f"| failed requests | {lat['failed_requests']} of {lat['requests']} |"]
+          open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(md) + "\n")
+          assert m["market"].endswith(str(m["window"]))
+          warm = [r for r in recs if r["type"] == "warmup"]
+          print("warm-up:", warm)
+          assert warm and warm[0]["samples"] >= 10, "feeds were not sampled before the open"
+          arms = {t["arm"] for t in trades}
+          print("arms that traded:", sorted(arms))
+          PY
+      - name: Dry run of the commit step (nothing is pushed)
+        run: |
+          mkdir -p live_run/runs
+          cp results/live/midnight-test.jsonl live_run/runs/run-midnight-test.jsonl
+          python -m tyche.live.readme
+          git status --short
+          echo '### Midnight market test' >> "$GITHUB_STEP_SUMMARY"
+          python -m tyche.live.report live_run/runs/run-midnight-test.jsonl >> "$GITHUB_STEP_SUMMARY"
+          sed -n '/LIVE_STATS_START/,/LIVE_STATS_END/p' README.md | head -30
