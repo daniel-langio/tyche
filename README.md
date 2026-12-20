@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/ic_launcher_foreground.svg" alt="Tyche logo" width="160" />
+</p>
+
 # Tyche
 
 Prototype Python de recherche et de backtesting de stratégies sur Bitcoin et Polymarket. **Aucun ordre réel n'est envoyé.**
