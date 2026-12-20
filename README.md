@@ -25,6 +25,8 @@ pytest
 
 Les flux API temps réel, l'archivage Parquet et les modèles entraînés restent à intégrer. Le prototype n'est pas un bot de trading en production. Les backtests ne garantissent aucun profit : liquidité, spread, frais, latence et résolution des marchés doivent être pris en compte.
 
+> **Research project.** Tyche is an experiment in backtesting and paper-trading prediction-market strategies, published for study. It is not financial advice or a trading service, and its author takes no responsibility for what anyone does with it (see [LICENSE](LICENSE)); the only exception is the profit share owed by anyone who makes real-money profit with it.
+
 ## License
 
 Draft [Tyche Profit-Share License](LICENSE): free for research, backtesting and paper trading; a 50% share of net profit for real-money use. Source-available, not open source. Not legal advice; see the PR discussion before relying on it.

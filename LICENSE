@@ -5,6 +5,11 @@ filled in by the Licensor before use. This is a source-available license, not an
 
 Copyright (c) 2026 [LICENSOR NAME]
 
+0. Research project
+   Tyche is a research project: an experiment in backtesting and paper trading prediction-market
+   strategies. It is published for study and experimentation. It is not a product or a service, it is
+   not offered to the public as a trading tool, and it is not financial, investment or legal advice.
+
 1. Definitions
    "Software" means the Tyche source code, documentation and data files in this repository, and any
    copy, modification or derivative of them, including trading strategies derived from them.
@@ -36,21 +41,29 @@ Copyright (c) 2026 [LICENSOR NAME]
 
 5. Termination
    This license ends automatically if you breach it, including by not paying an amount due under
-   section 3. Sections 3, 6 and 7 survive termination for amounts already accrued.
+   section 3. Sections 3, 6, 7 and 8 survive termination for amounts already accrued.
 
-6. No warranty, no advice
+6. No responsibility for what you do with it
+   The Licensor has no responsibility, and accepts no liability, for what anyone does with the Software:
+   how it is run, what is traded, with which funds, on which venue, or whether that is lawful where you
+   live. You are the only person responsible for your use, your trades, your losses, your taxes and your
+   compliance with the law and with the rules of any venue. The one thing the Licensor receives is the
+   profit share in section 3, which is a payment owed by you when your Real-Money Use makes a profit; it
+   does not make the Licensor a participant in, adviser on, or manager of your trading.
+
+7. No warranty, no advice
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. It is research code; it is not
    financial, investment or legal advice, and backtests and paper results do not predict real results.
    Trading can lose all of your money.
 
-7. Limitation of liability
+8. Limitation of liability
    To the extent allowed by law, the Licensor is not liable for any loss or damage arising from the
    Software or its use, including trading losses.
 
-8. Governing law
+9. Governing law
    This license is governed by the law of [JURISDICTION]. Disputes go to the courts of [PLACE].
    Where a mandatory rule of your country protects you, it still applies.
 
-9. GitHub
+10. GitHub
    If the Software is hosted on GitHub, GitHub's Terms of Service also let others view and fork it on
    GitHub; those rights do not include Real-Money Use without section 3.
