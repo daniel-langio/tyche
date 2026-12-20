@@ -22,6 +22,39 @@ from . import feed
 WINDOW = 300
 SETTLE_GRACE = 900  # seconds after a market ends before falling back to the BTC proxy
 
+def timed(fn, *args):
+    """Run a request and return (result, seconds). A failed request returns (None, seconds)."""
+    start = time.perf_counter()
+    try:
+        value = fn(*args)
+    except Exception:
+        value = None
+    return value, time.perf_counter() - start
+
+def percentile(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(q * (len(ordered) - 1) + 0.5))]
+
+def summarize_latency(book: list, btc: list, arms_s: list, gaps: list, failures: int, attempts: int) -> dict:
+    """Latency figures in seconds (arms in milliseconds): how fast the feeds answer, how long all
+    strategy arms need per sample, and the real time between samples (the effective data frequency)."""
+    r = lambda v, n=3: None if v is None else round(v, n)
+    return {"book_median_s": r(percentile(book, .5)), "book_p95_s": r(percentile(book, .95)),
+            "btc_median_s": r(percentile(btc, .5)), "btc_p95_s": r(percentile(btc, .95)),
+            "arms_median_ms": r(None if not arms_s else percentile(arms_s, .5) * 1000, 2),
+            "arms_p95_ms": r(None if not arms_s else percentile(arms_s, .95) * 1000, 2),
+            "interval_median_s": r(percentile(gaps, .5)), "interval_p95_s": r(percentile(gaps, .95)),
+            "samples": len(gaps) + 1 if gaps else len(arms_s), "failed_requests": failures, "requests": attempts}
+
+def latency_line(latency: dict) -> str:
+    return ("latency: book median %ss p95 %ss | BTC median %ss p95 %ss | all arms %s ms per sample | "
+            "sample interval median %ss p95 %ss | %s samples, %s/%s requests failed") % (
+        latency["book_median_s"], latency["book_p95_s"], latency["btc_median_s"], latency["btc_p95_s"],
+        latency["arms_median_ms"], latency["interval_median_s"], latency["interval_p95_s"], latency["samples"],
+        latency["failed_requests"], latency["requests"])
+
 class LiveArm:
     """One strategy on one side for one market. Mirrors engine.backtest, one row at a time."""
 
@@ -69,7 +102,10 @@ def write(out: Path, record: dict) -> None:
 
 def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: float = 1.0,
                info: dict | None = None) -> dict | None:
-    """Sample one market from its open to its close and feed every arm. Returns settlement state."""
+    """Sample one market from its open (or from now, if it is already open) to its close and feed every arm.
+
+    Returns settlement state. `joined_at_s` is how many seconds after the open the first sample was taken:
+    strategies measure time and the opening BTC price from their first row, so a late join shifts them."""
     if info is None:
         try:
             info = feed.market_info(window_start)
@@ -77,24 +113,37 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
             write(out, {"type": "skip", "window": window_start, "reason": f"lookup failed: {exc}"})
             return None
     arms, first_btc, last_btc, rows, last_ms = make_arms(), None, None, 0, 0
+    book_s, btc_s, arms_s, gaps, failures, attempts, last_t = [], [], [], [], 0, 0, None
+    joined_at = max(0.0, time.time() - window_start)
+    print(f"market {info['slug']}: sampling, joined {joined_at:.1f}s after the open", flush=True)
     while time.time() < window_start + WINDOW:
         tick = time.time()
-        quotes_f = pool.submit(feed.up_quotes, info["up_token"])
-        btc_f = pool.submit(feed.btc_price)
-        try:
-            quotes, btc = quotes_f.result(), btc_f.result()
-        except Exception:
-            quotes, btc = None, None
+        quotes_f = pool.submit(timed, feed.up_quotes, info["up_token"])
+        btc_f = pool.submit(timed, feed.btc_price)
+        (quotes, dq), (btc, db) = quotes_f.result(), btc_f.result()
+        attempts += 2
+        book_s.append(dq); btc_s.append(db)
+        failures += (quotes is None) + (btc is None)
         ms = feed.now_ms()
         if quotes and btc and ms > last_ms:
             row = observation(ms, btc, *quotes)
             first_btc = first_btc if first_btc is not None else btc
             last_btc, last_ms, rows = btc, ms, rows + 1
+            begin = time.perf_counter()
             for arm in arms:
                 arm.on_row(row)
+            arms_s.append(time.perf_counter() - begin)
+            if last_t is not None:
+                gaps.append(tick - last_t)
+            last_t = tick
+            if rows % 30 == 0:
+                print(f"  +{time.time() - window_start:5.0f}s samples={rows} book={dq:.2f}s btc={db:.2f}s "
+                      f"arms={arms_s[-1] * 1000:.1f}ms yes={quotes[0]:.2f}/{quotes[1]:.2f}", flush=True)
         time.sleep(max(0.0, poll - (time.time() - tick)))
+    latency = summarize_latency(book_s, btc_s, arms_s, gaps, failures, attempts)
+    print(latency_line(latency), flush=True)
     return {"window": window_start, "slug": info["slug"], "arms": arms, "first_btc": first_btc,
-            "last_btc": last_btc, "rows": rows}
+            "last_btc": last_btc, "rows": rows, "latency": latency, "joined_at_s": round(joined_at, 1)}
 
 def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
     for arm in state["arms"]:
@@ -103,7 +152,8 @@ def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
             write(out, {"type": "trade", "arm": arm.label, "strategy": arm.name, "side": arm.side,
                         "market": state["slug"], "window": state["window"], "proxy_outcome": proxy, **trade})
     write(out, {"type": "market", "market": state["slug"], "window": state["window"], "rows": state["rows"],
-                "up": up, "proxy_outcome": proxy, "first_btc": state["first_btc"], "last_btc": state["last_btc"]})
+                "up": up, "proxy_outcome": proxy, "first_btc": state["first_btc"], "last_btc": state["last_btc"],
+                "latency": state.get("latency"), "joined_at_s": state.get("joined_at_s")})
 
 def settle_pending(pending: list, out: Path, force: bool = False) -> list:
     still = []
@@ -131,6 +181,10 @@ def parse_window(text: str, now: float) -> int:
     """'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset such as 2026-12-21T00:00:00+03:00."""
     if text == "next-midnight":
         return next_utc_midnight(now)
+    if text == "next":  # the next 5-minute market: at most 5 minutes away, found with modulo, not a fixed clock time
+        return int(now // WINDOW + 1) * WINDOW
+    if text == "now":  # the market that is open right now
+        return int(now // WINDOW) * WINDOW
     if text.isdigit():
         window = int(text)
     else:
@@ -182,7 +236,10 @@ def run_one_window(window: int, out: Path, poll: float = 1.0, late: str = "next"
     only start at the open. If too little time is left (late start), late="next" takes the next market and
     late="fail" exits."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    if window - time.time() < MIN_LEAD:
+    joining = window <= time.time() < window + WINDOW - 30 and late == "join"
+    if joining:
+        print(f"market {window} is already open ({time.time() - window:.0f}s in): joining now", flush=True)
+    elif window - time.time() < MIN_LEAD:
         if late == "fail":
             raise SystemExit(f"market {window} opens in {window - time.time():.0f}s; too late to prepare")
         while window - time.time() < MIN_LEAD:
@@ -190,11 +247,17 @@ def run_one_window(window: int, out: Path, poll: float = 1.0, late: str = "next"
         print(f"late start: taking the next market, opening at {window}", flush=True)
     write(out, {"type": "start", "ts": time.time(), "strategies": len(STRATEGIES), "arms": len(make_arms()), "minutes": 0, "window": window})
     with ThreadPoolExecutor(max_workers=2) as pool:
-        while time.time() < window - WARMUP_SECONDS:
-            time.sleep(min(2.0, max(0.0, window - WARMUP_SECONDS - time.time())))
-        info = warm_up(window, out, pool)
-        while time.time() < window:
-            time.sleep(0.05)
+        if joining:
+            try:
+                info = feed.market_info(window)
+            except Exception:
+                info = None
+        else:
+            while time.time() < window - WARMUP_SECONDS:
+                time.sleep(min(2.0, max(0.0, window - WARMUP_SECONDS - time.time())))
+            info = warm_up(window, out, pool)
+            while time.time() < window:
+                time.sleep(0.05)
         state = run_market(window, out, pool, poll, info) if info else None
         if not info:
             write(out, {"type": "skip", "window": window, "reason": "lookup failed during warm-up"})
@@ -225,9 +288,11 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=350)
     parser.add_argument("--out", type=Path, default=Path("results/live/run.jsonl"))
     parser.add_argument("--poll", type=float, default=1.0)
-    parser.add_argument("--late", choices=["next", "fail"], default="next", help="with --window-start: if the job starts too late, trade the next market or fail")
+    parser.add_argument("--settle-wait", type=float, default=900, help="seconds to wait for Polymarket to publish an outcome before using the BTC proxy")
+    parser.add_argument("--late", choices=["next", "fail", "join"], default="next", help="with --window-start: if the market is already open or opens too soon, trade the next one, fail, or join the open one now")
     parser.add_argument("--window-start", help="ONE market to trade: 'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset")
     args = parser.parse_args()
+    globals()["SETTLE_GRACE"] = args.settle_wait
     if args.window_start:
         window = parse_window(args.window_start, time.time())
         print(f"trading only the market opening at {window} ({time.strftime('%F %T', time.gmtime(window))} UTC)", flush=True)
