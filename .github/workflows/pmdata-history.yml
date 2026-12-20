@@ -1,0 +1,32 @@
+name: Download PMData historical days
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pmdata-history.yml'
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download three historical days
+        env:
+          PMDATA_API_KEY: ${{ secrets.PMDATA_API_KEY }}
+        run: |
+          test -n "$PMDATA_API_KEY" || { echo 'PMDATA_API_KEY secret missing'; exit 1; }
+          python -m tyche.data.pmdata_download 2026-11-14
+          python -m tyche.data.pmdata_download 2026-11-07
+          python -m tyche.data.pmdata_download 2026-11-04
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pmdata-historical-archives
+          path: data/downloads/*.zip
+          if-no-files-found: warn
+          retention-days: 7
