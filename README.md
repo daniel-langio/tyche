@@ -1,14 +1,16 @@
 # Tyche
 
-Prototype de recherche et de backtesting de stratégies sur les marchés Bitcoin et Polymarket. **Aucun ordre réel n'est envoyé.**
+Prototype Python de recherche et de backtesting de stratégies sur Bitcoin et Polymarket. **Aucun ordre réel n'est envoyé.**
 
-## Objectif
-Comparer six approches : latence, retour à la moyenne, momentum, modèle probabiliste, déséquilibre du carnet et apprentissage automatique.
+## Stratégies
+Sept approches expérimentales : latence, retour à la moyenne, momentum, modèle probabiliste, déséquilibre du carnet, apprentissage automatique et **suivi de tendance précoce**.
+
+La stratégie de suivi de tendance repère une hausse initiale du prix médian YES de Polymarket, évite les entrées après une hausse trop forte, puis sort lors d'un affaiblissement, d'une prise de profit ou d'un stop-loss. Elle est dans `tyche/strategies/trend_following.py` et expose `trend_following` (signal simple) et `TrendFollowing` (signal avec état). Les seuils sont expérimentaux et doivent être calibrés sur des données historiques hors échantillon. Le prix d'entrée est approximé par l'ask observé : les coûts et les exécutions réelles peuvent différer.
 
 ## Architecture
 - `tyche/data/` : observations Bitcoin et Polymarket normalisées.
-- `tyche/strategies/` : six stratégies, chacune dans son propre fichier Python.
-- `tyche/backtests/` : moteur de simulation sans look-ahead et frais configurables.
+- `tyche/strategies/` : sept stratégies, une par fichier Python.
+- `tyche/backtests/` : moteur de simulation sans look-ahead, avec frais configurables.
 - `tests/` : tests automatisés ; `.github/workflows/ci.yml` : CI.
 
 ## Démarrage
@@ -17,4 +19,4 @@ python -m pip install -e ".[dev]"
 pytest
 ```
 
-Les flux temps réel, l'archivage Parquet et les modèles entraînés sont des étapes ultérieures. Les probabilités Polymarket ne constituent pas à elles seules un signal profitable : il faut prendre en compte liquidité, spread, frais, latence et résolution des marchés.
+Les flux API temps réel, l'archivage Parquet et les modèles entraînés restent à intégrer. Le prototype n'est pas un bot de trading en production. Les backtests ne garantissent aucun profit : liquidité, spread, frais, latence et résolution des marchés doivent être pris en compte.
