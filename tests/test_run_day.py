@@ -35,3 +35,16 @@ def test_normalize_asof_join():
     lines = normalize(btc, book).splitlines()
     assert lines[1:] == ["1793750400500,100.0,0.450000,0.4,0.5",
                          "1793750401500,101.0,0.455000,0.41,0.5"]
+
+def test_stream_stops_at_limit():
+    from tyche.backtests.stream_day import stream
+    text = "timestamp_ms,btc_price,market_probability,bid,ask\n" + "".join(
+        f"{i},{100+i},0.5,0.48,0.52\n" for i in range(1, 8))
+    pulled = []
+    def markets():
+        for n in range(10):
+            pulled.append(n)
+            yield f"m{n}", text
+    report = stream(markets(), "trend_following", limit=3)
+    assert report["tested_markets"] == 3
+    assert len(pulled) == 3  # lazy: never fetched market 4

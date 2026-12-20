@@ -1,0 +1,28 @@
+name: Stream trend-following backtest
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tyche/backtests/stream_day.py'
+      - 'tyche/data/drive_sync.py'
+      - '.github/workflows/stream-trend-following.yml'
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . google-api-python-client google-auth
+      - name: Stream first 50 markets from Google Drive
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
+        run: python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date 2026-11-04 --strategy trend_following --limit 50 --output results/trend_following.json
+      - name: Publish results
+        if: always()
+        run: |
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json;d=json.load(open('results/trend_following.json'));print(json.dumps(d,indent=1))" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

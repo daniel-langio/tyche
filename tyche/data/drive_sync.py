@@ -9,7 +9,8 @@ import os
 from pathlib import Path
 from .normalize import normalize
 
-def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
+def iter_markets(folder_id: str, date: str, count: int = 250):
+    """Yield (market_name, observations_csv_text) in chronological order, one download at a time."""
     from datetime import datetime, timezone
     from google.oauth2 import service_account
     from googleapiclient.discovery import build
@@ -41,10 +42,10 @@ def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
     if day is None:
         raise RuntimeError(f"Missing Drive day {date}")
     midnight = int(datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
-    allowed = {f"btc-updown-5m-{midnight + i*300}" for i in range(count)}
-    copied = 0
-    for market in children(day["id"]):
-        if market["name"] not in allowed:
+    markets = {x["name"]: x for x in children(day["id"])}
+    for i in range(count):
+        market = markets.get(f"btc-updown-5m-{midnight + i*300}")
+        if market is None:
             continue
         files = {x["name"]: x for x in children(market["id"])}
         def read(name):
@@ -60,12 +61,18 @@ def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
             text = normalize(read("bitcoin.csv"), read("polymarket_orderbook.csv"))
         else:
             continue
-        path = destination / date / market["name"] / "observations.csv"
+        yield market["name"], text
+
+def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
+    copied = 0
+    for name, text in iter_markets(folder_id, date, count):
+        path = destination / date / name / "observations.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         copied += 1
     print(f"Downloaded {copied}/{count} normalized CSV files")
     return copied
+
 
 def main():
     parser = argparse.ArgumentParser()
