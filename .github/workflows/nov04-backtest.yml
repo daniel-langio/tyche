@@ -29,9 +29,15 @@ jobs:
           python -m tyche.data.drive_sync --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date 2026-11-04 --count 250
       - name: Run backtest
         run: python -m tyche.backtests.run_day --date 2026-11-04 --count 250 --strategy "${{ matrix.bot }}" --output "results/${{ matrix.bot }}.json"
-      - uses: actions/upload-artifact@v4
+      - name: Publish results
         if: always()
-        with:
-          name: backtest-${{ matrix.bot }}
-          path: results/*.json
-          retention-days: 7
+        run: |
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json,sys;d=json.load(open('results/${{ matrix.bot }}.json'));d['results']=d['results'][:5];print(json.dumps(d,indent=1))" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results to Google Drive
+        if: always()
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ vars.GDRIVE_FOLDER_ID }}
+        run: python -m tyche.data.gdrive upload results/*.json

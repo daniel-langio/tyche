@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from .normalize import normalize
 
 def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
     from datetime import datetime, timezone
@@ -45,18 +46,23 @@ def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
     for market in children(day["id"]):
         if market["name"] not in allowed:
             continue
-        csv_file = next((x for x in children(market["id"]) if x["name"] == "observations.csv"), None)
-        if csv_file is None:
+        files = {x["name"]: x for x in children(market["id"])}
+        def read(name):
+            data = BytesIO()
+            downloader = MediaIoBaseDownload(data, drive.files().get_media(fileId=files[name]["id"]))
+            done = False
+            while not done:
+                _, done = downloader.next_chunk()
+            return data.getvalue().decode("utf-8")
+        if "observations.csv" in files:
+            text = read("observations.csv")
+        elif {"bitcoin.csv", "polymarket_orderbook.csv"} <= files.keys():
+            text = normalize(read("bitcoin.csv"), read("polymarket_orderbook.csv"))
+        else:
             continue
-        data = BytesIO()
-        request = drive.files().get_media(fileId=csv_file["id"])
-        downloader = MediaIoBaseDownload(data, request)
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
         path = destination / date / market["name"] / "observations.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data.getvalue())
+        path.write_text(text, encoding="utf-8")
         copied += 1
     print(f"Downloaded {copied}/{count} normalized CSV files")
     return copied

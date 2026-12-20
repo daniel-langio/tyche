@@ -23,3 +23,15 @@ def test_one_market(tmp_path):
     report = run(tmp_path, "2026-11-04", "momentum", count=1)
     assert report["tested_markets"] == 1
     assert not report["missing_markets"]
+
+def test_normalize_asof_join():
+    from tyche.data.normalize import normalize
+    btc = "timestamp,btc_price,exchange\n2026-11-04 00:00:00,100,x\n2026-11-04 00:00:01,101,x\n"
+    book = ("market_slug,timestamp,best_bid,best_ask\n"
+            "m,2026-11-04 00:00:00.500,0.4,0.5\n"
+            "m,2026-11-04 00:00:00.600,0.4,0.5\n"
+            "m,2026-11-04 00:00:01.500,0.41,0.5\n"
+            "m,2026-11-04 00:00:02.000,,\n")
+    lines = normalize(btc, book).splitlines()
+    assert lines[1:] == ["1793750400500,100.0,0.450000,0.4,0.5",
+                         "1793750401500,101.0,0.455000,0.41,0.5"]
