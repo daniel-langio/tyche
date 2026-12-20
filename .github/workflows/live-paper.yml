@@ -49,7 +49,7 @@ jobs:
           git commit -q -m "live paper results $STAMP" || exit 0
           for attempt in 1 2 3 4 5; do
             git push -q origin HEAD:${{ github.event.repository.default_branch }} && exit 0
-            git pull -q --rebase origin ${{ github.event.repository.default_branch }}
+            git pull -q --rebase -X ours origin ${{ github.event.repository.default_branch }}
             python -m tyche.live.report live_run/runs/*.jsonl > live_run/SUMMARY.txt
             git add live_run && git commit -q --amend --no-edit
           done
