@@ -146,6 +146,29 @@ class FairValueV2(FairValue):
         return not self.require_lag or (x["mid_chg_10"] > 0) != (x["gap"] > 0)
 
 
+class FairValueV3(FairValueV2):
+    """fair_value_v2 plus: BTC must already favour our side (model probability >= min_prob).
+
+    Loss analysis of v2 trades on recorded data: trades entered while the BTC gap was against
+    our side (a cheap contrarian bet) won 35% of the time, while trades with the model
+    probability for our side at 0.58 or more won 74-79% on both days. Uses only the gap, the
+    volatility and the time left at the decision tick.
+    """
+
+    def __init__(self, direction: int = 1, min_prob: float = 0.58, **kw) -> None:
+        super().__init__(direction, **kw)
+        self.min_prob = min_prob
+
+    def want(self, x: dict) -> bool:
+        side_prob = x["implied"] if self.direction == 1 else 1 - x["implied"]
+        return side_prob >= self.min_prob and super().want(x)
+
+
+class FairValueV3No(FairValueV3):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)
+
+
 class FairValueV2No(FairValueV2):
     def __init__(self, **kw) -> None:
         super().__init__(direction=-1, **kw)

@@ -23,7 +23,7 @@ jobs:
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
-        run: python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --strategies late_lockin late_lockin_no fair_value fair_value_no fair_value_v2 fair_value_v2_no cheap_reversal cheap_reversal_no --limit 288 --output results/day.json
+        run: python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --strategies late_lockin late_lockin_no fair_value fair_value_no fair_value_v2 fair_value_v2_no fair_value_v3 fair_value_v3_no cheap_reversal cheap_reversal_no --limit 288 --output results/day.json
       - name: Publish results
         if: always()
         run: |

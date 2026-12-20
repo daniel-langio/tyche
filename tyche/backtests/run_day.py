@@ -13,8 +13,9 @@ from ..strategies.momentum import momentum
 from ..strategies.mean_reversion import mean_reversion
 from ..strategies.trend_following import TrendFollowing
 from ..strategies.early_stable import EarlyStable
-from ..strategies.edge import (CheapReversal, CheapReversalNo, EdgeMeanReversion, EdgeMomentum, EdgeTrendFollowing, FairValue,
-                               FairValueNo, FairValueV2, FairValueV2No, LateLockIn, LateLockInNo,
+from ..strategies.edge import (CheapReversal, CheapReversalNo, EdgeMeanReversion, EdgeMomentum, EdgeTrendFollowing,
+                               FairValue, FairValueNo, FairValueV2, FairValueV2No, FairValueV3, FairValueV3No,
+                               LateLockIn, LateLockInNo,
                                VolBreakout)
 
 STRATEGIES = {
@@ -30,6 +31,8 @@ STRATEGIES = {
     "fair_value_no": FairValueNo,
     "fair_value_v2": FairValueV2,
     "fair_value_v2_no": FairValueV2No,
+    "fair_value_v3": FairValueV3,
+    "fair_value_v3_no": FairValueV3No,
     "cheap_reversal": CheapReversal,
     "cheap_reversal_no": CheapReversalNo,
     "late_lockin": LateLockIn,
@@ -37,7 +40,8 @@ STRATEGIES = {
 }
 # Strategies that already pick a side; every other one also runs as its inverse (NO).
 NATIVE_SIDE = {"fair_value": "yes", "fair_value_no": "no", "fair_value_v2": "yes", "fair_value_v2_no": "no",
-               "cheap_reversal": "yes", "cheap_reversal_no": "no", "late_lockin": "yes", "late_lockin_no": "no"}
+               "fair_value_v3": "yes", "fair_value_v3_no": "no", "cheap_reversal": "yes", "cheap_reversal_no": "no",
+               "late_lockin": "yes", "late_lockin_no": "no"}
 
 def sides(name: str) -> tuple:
     return (NATIVE_SIDE[name],) if name in NATIVE_SIDE else ("yes", "no")

@@ -9,13 +9,14 @@ from bisect import bisect_right
 from pathlib import Path
 from ..data.drive_sync import iter_markets
 from ..data.historical import load_market_csv
-from ..strategies.edge import FairValue, FairValueNo, Features
+from ..strategies.edge import FairValue, FairValueNo, FairValueV2, FairValueV2No, Features
 from .engine import backtest
 
 COLUMNS = ["date", "market", "side", "pnl_settled", "pnl_mtm", "win", "elapsed", "left", "gap", "abs_gap",
            "sigma", "z", "implied", "edge", "ask", "bid", "spread", "ask_chg_10", "mid_chg_10", "mid_chg_30",
            "btc_chg_10", "btc_chg_30", "mid_range_30", "rows_10", "btc_age", "flips", "max_abs_gap",
-           "mid_agrees_gap", "price_paid"]
+           "mid_agrees_gap", "price_paid",
+           "btc_up", "entry_gap", "gap_end", "final_signed_gap", "worst_signed_gap", "t_cross", "n_moves_60"]
 
 def entry_features(rows, k, side):
     """Features from rows[:k] only (what the strategy saw when it decided)."""
@@ -52,24 +53,42 @@ def entry_features(rows, k, side):
             "max_abs_gap": peak, "mid_agrees_gap": int((mid_chg_10 > 0) == (gap > 0)),
             "price_paid": r.ask if side == "yes" else 1 - r.bid}
 
+def diagnostics(rows, k, side):
+    """What happened after entry (NOT known at decision time; for explaining losses only)."""
+    sgn = 1 if side == "yes" else -1
+    t0, open_ = rows[0].timestamp_ms, rows[0].btc_price
+    worst, cross = float("inf"), -1.0
+    for r in rows[k:]:
+        sg = sgn * (r.btc_price - open_)
+        worst = min(worst, sg)
+        if cross < 0 and sg <= 0:
+            cross = (r.timestamp_ms - rows[k - 1].timestamp_ms) / 1000
+    gap_end = rows[-1].btc_price - open_
+    window = {r.btc_price for r in rows[max(0, k - 600):k] if (rows[k - 1].timestamp_ms - r.timestamp_ms) <= 60_000}
+    return {"btc_up": int(gap_end >= 0), "entry_gap": rows[k - 1].btc_price - open_, "gap_end": gap_end,
+            "final_signed_gap": sgn * gap_end, "worst_signed_gap": worst, "t_cross": cross,
+            "n_moves_60": len(window)}
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder-id", required=True)
     parser.add_argument("--date", required=True)
+    parser.add_argument("--set", choices=["v1", "v2"], default="v2")
     args = parser.parse_args()
+    variants = (("yes", FairValue), ("no", FairValueNo)) if args.set == "v1" else (("yes", FairValueV2), ("no", FairValueV2No))
     print("TRADEHDR," + ",".join(COLUMNS))
     for name, text in iter_markets(args.folder_id, args.date, 288):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "o.csv"
             path.write_text(text, encoding="utf-8")
             rows = load_market_csv(path)
-        for side, strategy in (("yes", FairValue), ("no", FairValueNo)):
+        for side, strategy in variants:
             log = []
             pnl = backtest(rows, strategy(), side=side, settle=True, log=log)
             if not log:
                 continue
             mtm = backtest(rows, strategy(), side=side)
-            f = entry_features(rows, log[0][0], side)
+            f = {**entry_features(rows, log[0][0], side), **diagnostics(rows, log[0][0], side)}
             row = {"date": args.date, "market": name, "side": side, "pnl_settled": round(pnl, 4),
                    "pnl_mtm": round(mtm, 4), "win": int(pnl > 0), **f}
             print("TRADE," + ",".join(f"{row[c]:.4f}" if isinstance(row[c], float) else str(row[c]) for c in COLUMNS))
