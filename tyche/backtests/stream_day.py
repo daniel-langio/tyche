@@ -10,12 +10,15 @@ from pathlib import Path
 from ..data.drive_sync import iter_markets
 from ..data.historical import load_market_csv
 from .engine import backtest
-from .run_day import STRATEGIES, make_signal
+from .run_day import NATIVE_SIDE, STRATEGIES, make_signal
 
 def _variants(strategies):
     for k in strategies:
-        yield k, k, "yes"
-        yield f"inverse_{k}", k, "no"  # same signal, trade NO instead of YES
+        if k in NATIVE_SIDE:
+            yield k, k, NATIVE_SIDE[k]
+        else:
+            yield k, k, "yes"
+            yield f"inverse_{k}", k, "no"  # same signal, trade NO instead of YES
 
 def stream(markets, strategies, limit: int = 50) -> dict:
     """markets: iterable of (name, observations_csv_text), consumed lazily.

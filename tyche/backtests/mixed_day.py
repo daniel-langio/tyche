@@ -8,6 +8,7 @@ from ..data.drive_sync import iter_markets
 from ..data.historical import load_market_csv
 from .engine import backtest
 from .mixed import ARMS, _signal, fit, run_mixed
+from .run_day import arm_name
 
 def _load(text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -30,12 +31,12 @@ def evaluate(train, test, min_trades: int = 8) -> dict:
         wins = sum(p > 0 for p in pnls)
         return {"pnl": total(lambda r: f(r, [], settle), markets), "win_rate": f"{wins}/{len(pnls)}"}
     mixed = lambda r, log, settle: run_mixed(r, policy, settle=settle, log=log)
-    arms = {f"{n}{'' if s == 'yes' else '_inverse'}": score(lambda r, log, st, n=n, s=s: backtest(r, _signal(n), side=s, settle=st, log=log), test)
+    arms = {arm_name(n, s): score(lambda r, log, st, n=n, s=s: backtest(r, _signal(n), side=s, settle=st, log=log), test)
             for n, s in ARMS}
     return {
         "train_markets": len(train), "test_markets": len(test),
-        "policy": {f"{p}/{l}": f"{a[0]}{'' if a[1] == 'yes' else '_inverse'}" for (p, l), a in sorted(policy.items())},
-        "learned": {f"{p}/{l}": {f"{a[0]}{'' if a[1] == 'yes' else '_inverse'}": {"trades": n, "mean_pnl": round(m, 4)}
+        "policy": {f"{p}/{l}": arm_name(*a) for (p, l), a in sorted(policy.items())},
+        "learned": {f"{p}/{l}": {arm_name(*a): {"trades": n, "mean_pnl": round(m, 4)}
                                  for a, (n, m) in sorted(arms_.items())}
                     for (p, l), arms_ in sorted(stats.items())},
         "train_mixed": score(mixed, train),

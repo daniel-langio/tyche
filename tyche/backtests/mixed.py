@@ -7,9 +7,9 @@ Always evaluate on markets that were not used in fit().
 """
 from collections import defaultdict
 from .engine import backtest
-from .run_day import STRATEGIES, make_signal
+from .run_day import STRATEGIES, arm_name, make_signal, sides
 
-ARMS = [(k, side) for k in STRATEGIES for side in ("yes", "no")]  # "no" = inverse
+ARMS = [(k, side) for k in STRATEGIES for side in sides(k)]  # "no" = inverse unless native
 
 _signal = make_signal
 

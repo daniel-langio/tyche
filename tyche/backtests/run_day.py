@@ -13,13 +13,31 @@ from ..strategies.momentum import momentum
 from ..strategies.mean_reversion import mean_reversion
 from ..strategies.trend_following import TrendFollowing
 from ..strategies.early_stable import EarlyStable
+from ..strategies.edge import (EdgeMeanReversion, EdgeMomentum, EdgeTrendFollowing, FairValue,
+                               FairValueNo, LateLockIn, LateLockInNo, VolBreakout)
 
 STRATEGIES = {
     "momentum": momentum,
     "mean_reversion": mean_reversion,
     "trend_following": TrendFollowing,
     "early_stable": EarlyStable,
+    "vol_breakout": VolBreakout,
+    "edge_momentum": EdgeMomentum,
+    "edge_mean_reversion": EdgeMeanReversion,
+    "edge_trend_following": EdgeTrendFollowing,
+    "fair_value": FairValue,
+    "fair_value_no": FairValueNo,
+    "late_lockin": LateLockIn,
+    "late_lockin_no": LateLockInNo,
 }
+# Strategies that already pick a side; every other one also runs as its inverse (NO).
+NATIVE_SIDE = {"fair_value": "yes", "fair_value_no": "no", "late_lockin": "yes", "late_lockin_no": "no"}
+
+def sides(name: str) -> tuple:
+    return (NATIVE_SIDE[name],) if name in NATIVE_SIDE else ("yes", "no")
+
+def arm_name(name: str, side: str) -> str:
+    return name if name in NATIVE_SIDE or side == "yes" else f"{name}_inverse"
 
 def make_signal(name: str):
     """Stateful strategies are classes and get a fresh instance per market."""
@@ -43,7 +61,7 @@ def run(root: Path, date: str, strategy: str, count: int = 250) -> dict:
             continue
         rows = load_market_csv(path)
         signal = make_signal(strategy)
-        pnl = backtest(rows, signal)
+        pnl = backtest(rows, signal, side=sides(strategy)[0])
         results.append({"market": market, "pnl_per_share_usd": round(pnl, 8), "observations": len(rows)})
     return {"date": date, "strategy": strategy, "requested_markets": count,
             "tested_markets": len(results), "missing_markets": missing,

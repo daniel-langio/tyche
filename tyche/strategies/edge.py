@@ -1,0 +1,173 @@
+"""Strategies built on the BTC gap to the window start (implied Up probability).
+
+A 5-minute market resolves Up if BTC ends >= its start. With gap = btc_now - btc_open,
+BTC volatility sigma (per sqrt-second, last 60s) and `left` seconds remaining,
+implied_up = Phi(gap / (sigma * sqrt(left))). Edge = implied_up - price paid.
+Time counts from the first observation; no drift, no fees. All decisions use past rows only.
+"""
+from collections import deque
+from collections.abc import Sequence
+from math import erf, sqrt
+from ..data import Observation
+from .mean_reversion import mean_reversion
+from .momentum import momentum
+from .trend_following import TrendFollowing
+
+
+class Features:
+    """Incremental tracker: call update(rows) with a growing prefix of one market."""
+
+    def __init__(self, window: float = 60.0, length: float = 300.0) -> None:
+        self.window, self.length = window, length
+        self.n, self.t0, self.open, self.last, self.t = 0, None, None, None, 0.0
+        self.hist: deque = deque()  # (t, price, squared change) at each BTC change in window
+        self.sq = 0.0
+
+    def update(self, rows: Sequence[Observation]) -> dict | None:
+        if len(rows) < self.n:
+            self.__init__(self.window, self.length)
+        for r in rows[self.n:]:
+            if self.t0 is None:
+                self.t0, self.open = r.timestamp_ms, r.btc_price
+            self.t = (r.timestamp_ms - self.t0) / 1000
+            if r.btc_price != self.last:
+                d2 = 0.0 if self.last is None else (r.btc_price - self.last) ** 2
+                self.sq += d2
+                self.hist.append((self.t, r.btc_price, d2))
+                self.last = r.btc_price
+            while self.hist and self.hist[0][0] < self.t - self.window:
+                self.sq -= self.hist.popleft()[2]
+        self.n = len(rows)
+        if not rows:
+            return None
+        r, span = rows[-1], min(self.window, self.t)
+        sigma = sqrt(max(self.sq, 0.0) / span) if span > 0 else 0.0
+        left = max(self.length - self.t, 1.0)
+        implied = None
+        if sigma > 0:
+            implied = 0.5 * (1 + erf((r.btc_price - self.open) / (sigma * sqrt(left)) / sqrt(2)))
+        return {"elapsed": self.t, "left": left, "sigma": sigma, "implied": implied,
+                "bid": r.bid, "ask": r.ask, "spread": r.ask - r.bid}
+
+    def price_ago(self, seconds: float) -> float | None:
+        for t, price, _ in reversed(self.hist):
+            if t <= self.t - seconds:
+                return price
+        return None
+
+
+class _HoldToEnd:
+    """Enter once when want() says so, then hold (the engine closes or settles at the end)."""
+    min_elapsed = 15
+
+    def __init__(self, direction: int = 1) -> None:
+        self.direction, self.features, self.entered = direction, Features(), False
+
+    def __call__(self, rows: Sequence[Observation]) -> int:
+        if not rows:
+            return 0
+        x = self.features.update(rows)
+        if self.entered:
+            return 1
+        if x and x["implied"] is not None and x["elapsed"] >= self.min_elapsed and self.want(x):
+            self.entered = True
+            return 1
+        return 0
+
+
+class FairValue(_HoldToEnd):
+    """Buy the side whose fair value (implied probability) beats its price by `threshold`.
+
+    direction=1 trades YES (run with side="yes"); direction=-1 trades NO (side="no").
+    """
+
+    def __init__(self, direction: int = 1, threshold: float = 0.08, max_spread: float = 0.06) -> None:
+        super().__init__(direction)
+        self.threshold, self.max_spread = threshold, max_spread
+
+    def want(self, x: dict) -> bool:
+        edge = x["implied"] - x["ask"] if self.direction == 1 else x["bid"] - x["implied"]
+        return edge > self.threshold and x["spread"] <= self.max_spread
+
+
+class LateLockIn(_HoldToEnd):
+    """In the last `secs_left` seconds, buy the side the BTC gap makes ~certain to win."""
+
+    def __init__(self, direction: int = 1, secs_left: float = 60, certainty: float = 0.92,
+                 max_price: float = 0.97) -> None:
+        super().__init__(direction)
+        self.secs_left, self.certainty, self.max_price = secs_left, certainty, max_price
+
+    def want(self, x: dict) -> bool:
+        if x["left"] > self.secs_left:
+            return False
+        if self.direction == 1:
+            return x["implied"] >= self.certainty and x["ask"] <= self.max_price
+        return x["implied"] <= 1 - self.certainty and x["bid"] >= 1 - self.max_price
+
+
+class FairValueNo(FairValue):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)
+
+
+class LateLockInNo(LateLockIn):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)
+
+
+class EdgeGated:
+    """Wrap a base signal: enter only when implied_up - ask > min_edge and spread <= max_spread.
+
+    Exits are never blocked. If the base is still long when the gate opens, it enters then.
+    """
+
+    def __init__(self, base, min_edge: float = 0.0, max_spread: float = 0.05, min_elapsed: float = 15) -> None:
+        self.base, self.min_edge, self.max_spread, self.min_elapsed = base, min_edge, max_spread, min_elapsed
+        self.features, self.held = Features(), False
+
+    def __call__(self, rows: Sequence[Observation]) -> int:
+        if not rows:
+            return 0
+        desired, x = self.base(rows), self.features.update(rows)
+        if self.held:
+            self.held = desired != -1
+            return desired
+        gate = (x and x["implied"] is not None and x["elapsed"] >= self.min_elapsed
+                and x["implied"] - x["ask"] > self.min_edge and x["spread"] <= self.max_spread)
+        if desired == 1 and gate:
+            self.held = True
+            return 1
+        return 0
+
+
+class EdgeMomentum(EdgeGated):
+    def __init__(self) -> None:
+        super().__init__(momentum)
+
+
+class EdgeMeanReversion(EdgeGated):
+    def __init__(self) -> None:
+        super().__init__(mean_reversion)
+
+
+class EdgeTrendFollowing(EdgeGated):
+    def __init__(self) -> None:
+        super().__init__(TrendFollowing())
+
+
+class VolBreakout:
+    """Follow BTC only when its move over `lookback` seconds exceeds k standard deviations."""
+
+    def __init__(self, lookback: float = 10, k: float = 1.5, min_elapsed: float = 20) -> None:
+        self.lookback, self.k, self.min_elapsed, self.features = lookback, k, min_elapsed, Features()
+
+    def __call__(self, rows: Sequence[Observation]) -> int:
+        if not rows:
+            return 0
+        x = self.features.update(rows)
+        past = self.features.price_ago(self.lookback)
+        if not x or x["sigma"] <= 0 or past is None or x["elapsed"] < self.min_elapsed:
+            return 0
+        z = (rows[-1].btc_price - past) / (x["sigma"] * sqrt(self.lookback))
+        return (z > self.k) - (z < -self.k)
