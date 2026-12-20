@@ -23,4 +23,4 @@ jobs:
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
-        run: python -m tyche.backtests.trade_features --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}"
+        run: python -m tyche.backtests.trade_features --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --set v3

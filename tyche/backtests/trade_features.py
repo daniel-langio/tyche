@@ -9,7 +9,8 @@ from bisect import bisect_right
 from pathlib import Path
 from ..data.drive_sync import iter_markets
 from ..data.historical import load_market_csv
-from ..strategies.edge import FairValue, FairValueNo, FairValueV2, FairValueV2No, Features
+from ..strategies.edge import (FairValue, FairValueNo, FairValueV2, FairValueV2No, FairValueV3, FairValueV3No,
+                               Features)
 from .engine import backtest
 
 COLUMNS = ["date", "market", "side", "pnl_settled", "pnl_mtm", "win", "elapsed", "left", "gap", "abs_gap",
@@ -73,9 +74,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder-id", required=True)
     parser.add_argument("--date", required=True)
-    parser.add_argument("--set", choices=["v1", "v2"], default="v2")
+    parser.add_argument("--set", choices=["v1", "v2", "v3"], default="v2")
     args = parser.parse_args()
-    variants = (("yes", FairValue), ("no", FairValueNo)) if args.set == "v1" else (("yes", FairValueV2), ("no", FairValueV2No))
+    variants = {"v1": (("yes", FairValue), ("no", FairValueNo)), "v2": (("yes", FairValueV2), ("no", FairValueV2No)),
+                "v3": (("yes", FairValueV3), ("no", FairValueV3No))}[args.set]
     print("TRADEHDR," + ",".join(COLUMNS))
     for name, text in iter_markets(args.folder_id, args.date, 288):
         with tempfile.TemporaryDirectory() as tmp:
