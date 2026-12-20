@@ -1,0 +1,25 @@
+from datetime import datetime, timezone
+from tyche.backtests.run_day import run
+
+def test_missing_markets_reported(tmp_path):
+    report = run(tmp_path, "2026-11-04", "momentum", count=2)
+    assert report["tested_markets"] == 0
+    assert len(report["missing_markets"]) == 2
+    assert report["total_pnl_per_share_usd"] == 0
+
+def test_one_market(tmp_path):
+    start = int(datetime(2026, 11, 4, tzinfo=timezone.utc).timestamp())
+    folder = tmp_path / "2026-11-04" / f"btc-updown-5m-{start}"
+    folder.mkdir(parents=True)
+    (folder / "observations.csv").write_text(
+        "timestamp_ms,btc_price,market_probability,bid,ask\n"
+        "1,100,0.5,0.48,0.52\n"
+        "2,101,0.5,0.49,0.53\n"
+        "3,102,0.5,0.50,0.54\n"
+        "4,103,0.5,0.51,0.55\n"
+        "5,104,0.5,0.52,0.56\n"
+        "6,105,0.5,0.53,0.57\n"
+        "7,106,0.5,0.54,0.58\n")
+    report = run(tmp_path, "2026-11-04", "momentum", count=1)
+    assert report["tested_markets"] == 1
+    assert not report["missing_markets"]
