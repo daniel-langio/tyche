@@ -37,3 +37,9 @@ and rewrites the block below (`python -m tyche.live.readme` does the same by han
 <!-- LIVE_STATS_START -->
 No live runs recorded yet.
 <!-- LIVE_STATS_END -->
+
+## Reading CI results
+
+`python -m tyche.tools.ci_logs summary <run_id>` prints every strategy summary of a workflow run;
+`trades` and `examples` export the trade rows and example markets the analysis workflows print.
+It cleans the logs and restores the JSON braces GitHub masks (`tyche/tools/ci_logs.py`).
