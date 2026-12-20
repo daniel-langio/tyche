@@ -1,0 +1,46 @@
+name: Analyze trades
+# On-demand analysis dumps (print rows the CI log parser reads: python -m tyche.tools.ci_logs).
+# Fair_value_trades: one CSV row per fair_value trade with entry features and post-entry diagnostics.
+# Lockin_examples: a winning and a non-winning recorded market for the explainer pages.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tyche/backtests/trade_features.py'
+      - 'tyche/backtests/export_example.py'
+      - '.github/workflows/analyze-trades.yml'
+concurrency:
+  group: analyze-trades-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  Fair_value_trades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        date: ['2026-11-04', '2026-11-07']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . google-api-python-client google-auth
+      - env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
+        run: python -m tyche.backtests.trade_features --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --set v3
+
+  Lockin_examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . google-api-python-client google-auth
+      - env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
+        run: python -m tyche.backtests.export_example --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date 2026-11-04

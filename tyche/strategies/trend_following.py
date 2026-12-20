@@ -30,7 +30,7 @@ def trend_following(
         raise ValueError("Profit and loss limits must be positive")
     if len(rows) <= lookback:
         return 0
-    prices = [(row.bid + row.ask) / 2 for row in rows]
+    prices = [(row.bid + row.ask) / 2 for row in rows[-(lookback + 1):]]
     change = prices[-1] - prices[-1 - lookback]
     latest_change = prices[-1] - prices[-2]
     if change >= entry_threshold and change <= 2 * entry_threshold and latest_change > 0:
@@ -79,7 +79,7 @@ class TrendFollowing:
                 self.entry_price = None
                 return -1
             if len(rows) >= 2:
-                prices = [(r.bid + r.ask) / 2 for r in rows]
+                prices = [(r.bid + r.ask) / 2 for r in rows[-2:]]
                 if prices[-1] - prices[-2] <= -self.exit_threshold:
                     self.entry_price = None
                     return -1

@@ -1,0 +1,107 @@
+name: Test strategies
+# One workflow for every strategy backtest. Prepare_data downloads and normalizes the recorded
+# markets from Google Drive once; each strategy job then replays them offline (both recorded days,
+# up to 288 markets each). A job covers a strategy together with its NO twin (e.g. Fair_value runs
+# fair_value and fair_value_no); strategies without a twin also run as their inverse.
+on:
+  pull_request:
+    paths:
+      - 'tyche/**'
+      - '.github/workflows/test-strategies.yml'
+  workflow_dispatch:
+concurrency:
+  group: test-strategies-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DAYS: '2026-11-04 2026-11-07'
+jobs:
+  Prepare_data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . google-api-python-client google-auth
+      - name: Download and normalize the recorded days from Google Drive
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
+        run: |
+          for d in $DAYS; do
+            python -m tyche.data.drive_sync --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "$d" --count 288
+          done
+          du -sh data/raw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: markets
+          path: data/raw
+          retention-days: 1
+
+  strategy:
+    needs: Prepare_data
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Momentum, ids: momentum}
+          - {name: Mean_reversion, ids: mean_reversion}
+          - {name: Trend_following, ids: trend_following}
+          - {name: Early_stable, ids: early_stable}
+          - {name: Vol_breakout, ids: vol_breakout}
+          - {name: Edge_momentum, ids: edge_momentum}
+          - {name: Edge_mean_reversion, ids: edge_mean_reversion}
+          - {name: Edge_trend_following, ids: edge_trend_following}
+          - {name: Fair_value, ids: 'fair_value fair_value_no'}
+          - {name: Fair_value_v2, ids: 'fair_value_v2 fair_value_v2_no'}
+          - {name: Fair_value_v3, ids: 'fair_value_v3 fair_value_v3_no'}
+          - {name: Fair_value_v4, ids: 'fair_value_v4 fair_value_v4_no'}
+          - {name: Late_lockin, ids: 'late_lockin late_lockin_no'}
+          - {name: Cheap_reversal, ids: 'cheap_reversal cheap_reversal_no'}
+          - {name: Dip_bump, ids: 'dip_bump dip_bump_no'}
+          - {name: Dip_bump_turn, ids: 'dip_bump_turn dip_bump_turn_no'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - uses: actions/download-artifact@v4
+        with:
+          name: markets
+          path: data/raw
+      - name: Replay the recorded days
+        run: |
+          mkdir -p results
+          for d in $DAYS; do
+            echo "### $d" >> "$GITHUB_STEP_SUMMARY"
+            python -m tyche.backtests.stream_day --local data/raw --date "$d" --strategies ${{ matrix.ids }} --limit 288 --output "results/$d.json" | tee "results/$d.log"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -E "markets; mtm" "results/$d.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  Mixed:
+    needs: Prepare_data
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - uses: actions/download-artifact@v4
+        with:
+          name: markets
+          path: data/raw
+      - name: Walk-forward mixed strategy (fit on 100 markets, test on the next 40)
+        run: |
+          python -m tyche.backtests.mixed_day --local data/raw --date 2026-11-04 --train 100 --test 40 --output results/mixed.json
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json;d=json.load(open('results/mixed.json'));d.pop('learned');print(json.dumps(d,indent=1))" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
