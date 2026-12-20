@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -e .
       - name: Wait for the target market and paper trade it
-        run: python -m tyche.live.paper --window-start "${{ inputs.target || '2026-12-20T21:05:00+00:00' }}" --out results/live/midnight-test.jsonl
+        run: python -m tyche.live.paper --window-start "${{ inputs.target || '2026-12-20T21:10:00+00:00' }}" --late next --out results/live/midnight-test.jsonl
       - name: Check the single market end to end
         run: |
           python - <<'PY'
@@ -45,6 +45,9 @@ jobs:
           print("slug", m["market"], "samples", m["rows"], "up", m["up"], "outcome from BTC proxy:", m["proxy_outcome"])
           assert m["rows"] >= 200, "too few samples for a 5-minute market"
           assert m["market"].endswith(str(m["window"]))
+          warm = [r for r in recs if r["type"] == "warmup"]
+          print("warm-up:", warm)
+          assert warm and warm[0]["samples"] >= 10, "feeds were not sampled before the open"
           arms = {t["arm"] for t in trades}
           print("arms that traded:", sorted(arms))
           PY

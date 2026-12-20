@@ -67,13 +67,15 @@ def write(out: Path, record: dict) -> None:
     with out.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
-def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: float = 1.0) -> dict | None:
+def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: float = 1.0,
+               info: dict | None = None) -> dict | None:
     """Sample one market from its open to its close and feed every arm. Returns settlement state."""
-    try:
-        info = feed.market_info(window_start)
-    except Exception as exc:
-        write(out, {"type": "skip", "window": window_start, "reason": f"lookup failed: {exc}"})
-        return None
+    if info is None:
+        try:
+            info = feed.market_info(window_start)
+        except Exception as exc:
+            write(out, {"type": "skip", "window": window_start, "reason": f"lookup failed: {exc}"})
+            return None
     arms, first_btc, last_btc, rows, last_ms = make_arms(), None, None, 0, 0
     while time.time() < window_start + WINDOW:
         tick = time.time()
@@ -145,16 +147,57 @@ def drain(pending: list, out: Path) -> None:
         pending = settle_pending(pending, out)
     settle_pending(pending, out, force=True)
 
-def run_one_window(window: int, out: Path, poll: float = 1.0) -> None:
-    """Paper trade exactly one market, the one opening at `window`, then settle it."""
+WARMUP_SECONDS = 30
+MIN_LEAD = 20  # a job that starts later than this before the open takes the next market instead
+
+def warm_up(window: int, out: Path, pool: ThreadPoolExecutor) -> dict | None:
+    """Before the open: look the market up and sample the feeds so the first row at the open is not the
+    first request ever made. Warm-up samples are recorded for latency only; no strategy sees them."""
+    info = None
+    while info is None and time.time() < window - 1:
+        try:
+            info = feed.market_info(window)
+        except Exception:
+            time.sleep(2.0)
+    latencies, failures = [], 0
+    while info and time.time() < window - 1:
+        tick = time.time()
+        try:
+            quotes_f, btc_f = pool.submit(feed.up_quotes, info["up_token"]), pool.submit(feed.btc_price)
+            quotes, btc = quotes_f.result(), btc_f.result()
+            latencies.append(time.time() - tick)
+            failures += not (quotes and btc)
+        except Exception:
+            failures += 1
+        time.sleep(max(0.0, min(1.0 - (time.time() - tick), window - 1 - time.time())))
+    latencies.sort()
+    write(out, {"type": "warmup", "window": window, "samples": len(latencies), "failures": failures,
+                "median_latency_s": round(latencies[len(latencies) // 2], 3) if latencies else None})
+    return info
+
+def run_one_window(window: int, out: Path, poll: float = 1.0, late: str = "next") -> None:
+    """Paper trade exactly one market, the one opening at `window`, then settle it.
+
+    The feeds are looked up and sampled during the last WARMUP_SECONDS before the open; the strategy arms
+    only start at the open. If too little time is left (late start), late="next" takes the next market and
+    late="fail" exits."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    if time.time() > window + 5:
-        raise SystemExit(f"market {window} already open; refusing to join late")
-    write(out, {"type": "start", "ts": time.time(), "strategies": len(STRATEGIES), "arms": len(make_arms()), "minutes": 0})
+    if window - time.time() < MIN_LEAD:
+        if late == "fail":
+            raise SystemExit(f"market {window} opens in {window - time.time():.0f}s; too late to prepare")
+        while window - time.time() < MIN_LEAD:
+            window += WINDOW
+        print(f"late start: taking the next market, opening at {window}", flush=True)
+    write(out, {"type": "start", "ts": time.time(), "strategies": len(STRATEGIES), "arms": len(make_arms()), "minutes": 0, "window": window})
     with ThreadPoolExecutor(max_workers=2) as pool:
+        while time.time() < window - WARMUP_SECONDS:
+            time.sleep(min(2.0, max(0.0, window - WARMUP_SECONDS - time.time())))
+        info = warm_up(window, out, pool)
         while time.time() < window:
-            time.sleep(min(2.0, max(0.0, window - time.time())))
-        state = run_market(window, out, pool, poll)
+            time.sleep(0.05)
+        state = run_market(window, out, pool, poll, info) if info else None
+        if not info:
+            write(out, {"type": "skip", "window": window, "reason": "lookup failed during warm-up"})
         drain([state] if state else [], out)
     write(out, {"type": "end", "ts": time.time()})
 
@@ -182,12 +225,13 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=350)
     parser.add_argument("--out", type=Path, default=Path("results/live/run.jsonl"))
     parser.add_argument("--poll", type=float, default=1.0)
+    parser.add_argument("--late", choices=["next", "fail"], default="next", help="with --window-start: if the job starts too late, trade the next market or fail")
     parser.add_argument("--window-start", help="ONE market to trade: 'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset")
     args = parser.parse_args()
     if args.window_start:
         window = parse_window(args.window_start, time.time())
         print(f"trading only the market opening at {window} ({time.strftime('%F %T', time.gmtime(window))} UTC)", flush=True)
-        run_one_window(window, args.out, args.poll)
+        run_one_window(window, args.out, args.poll, args.late)
     else:
         run(args.minutes, args.out, args.poll)
 
