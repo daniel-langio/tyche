@@ -54,3 +54,43 @@ def test_registry_and_sides():
     assert sides("fair_value_no") == ("no",) and sides("momentum") == ("yes", "no")
     for name in STRATEGIES:
         assert callable(make_signal(name))
+
+# --- fair_value_v2 filters -------------------------------------------------
+from tyche.strategies.edge import FairValueV2, FairValueV2No
+
+def steady_up(s):  # BTC climbs a steady 0.5 per second: gap > 0, zero sign changes
+    return 100 + 0.5 * s
+
+def test_v2_enters_when_the_market_still_lags():
+    log = []
+    backtest(market(steady_up, lambda s: 0.5), FairValueV2(), settle=True, log=log)
+    base_log = []
+    backtest(market(steady_up, lambda s: 0.5), FairValue(), settle=True, log=base_log)
+    assert log and base_log and log[0][2] > 0.4
+
+def test_v2_skips_when_the_market_is_already_moving_with_btc():
+    # mid drifts up with BTC but stays 0.15 under implied: base enters, v2 sees the lag closing
+    rows = market(steady_up, lambda s: 0.30 + 0.002 * s)
+    base_log, v2_log = [], []
+    backtest(rows, FairValue(), log=base_log)
+    backtest(rows, FairValueV2(), log=v2_log)
+    assert base_log and not v2_log
+
+def test_v2_skips_late_entries():
+    rows = market(steady_up, lambda s: 0.99 if s < 150 else 0.5)  # only cheap after 2:30
+    base_log, v2_log = [], []
+    backtest(rows, FairValue(), log=base_log)
+    backtest(rows, FairValueV2(), log=v2_log)
+    assert base_log and base_log[0][0] > 120 and not v2_log
+
+def test_v2_skips_a_choppy_btc():
+    choppy = lambda s: 100 + 3 * (1 if (s // 8) % 2 == 0 else -1) + 0.02 * s  # crosses its start every 8s
+    rows = market(choppy, lambda s: 0.45, 200)
+    f = Features()
+    assert f.update(rows)["flips"] > 4
+    log = []
+    backtest(rows, FairValueV2(), log=log)
+    assert not log
+
+def test_v2_registered_with_native_sides():
+    assert sides("fair_value_v2") == ("yes",) and sides("fair_value_v2_no") == ("no",)

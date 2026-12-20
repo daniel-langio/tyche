@@ -1,9 +1,10 @@
-name: Full-day lock-in and fair-value runs
+name: Full-day lock-in and fair-value runs (Nov 14 is a holdout)
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/full-day-runs.yml'
+      - 'tyche/strategies/edge.py'
 jobs:
   day:
     runs-on: ubuntu-latest
@@ -11,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        date: ['2026-11-04', '2026-11-07']
+        date: ['2026-11-04', '2026-11-07', '2026-11-14']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,7 +23,7 @@ jobs:
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           TYCHE_DRIVE_FOLDER_ID: ${{ vars.TYCHE_DRIVE_FOLDER_ID }}
-        run: python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --strategies late_lockin late_lockin_no fair_value fair_value_no --limit 288 --output results/day.json
+        run: python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date "${{ matrix.date }}" --strategies late_lockin late_lockin_no fair_value fair_value_no fair_value_v2 fair_value_v2_no --limit 288 --output results/day.json
       - name: Publish results
         if: always()
         run: |

@@ -22,6 +22,8 @@ class Features:
         self.n, self.t0, self.open, self.last, self.t = 0, None, None, None, 0.0
         self.hist: deque = deque()  # (t, price, squared change) at each BTC change in window
         self.sq = 0.0
+        self.flips, self.sign = 0, 0        # times the BTC gap changed sign
+        self.mids: deque = deque()          # (t, midpoint) of recent rows, ~15s
 
     def update(self, rows: Sequence[Observation]) -> dict | None:
         if len(rows) < self.n:
@@ -35,6 +37,14 @@ class Features:
                 self.sq += d2
                 self.hist.append((self.t, r.btc_price, d2))
                 self.last = r.btc_price
+                gap = r.btc_price - self.open
+                sign = (gap > 0) - (gap < 0)
+                if sign and self.sign and sign != self.sign:
+                    self.flips += 1
+                self.sign = sign or self.sign
+            self.mids.append((self.t, (r.bid + r.ask) / 2))
+            while len(self.mids) > 1 and self.mids[1][0] <= self.t - 15:
+                self.mids.popleft()
             while self.hist and self.hist[0][0] < self.t - self.window:
                 self.sq -= self.hist.popleft()[2]
         self.n = len(rows)
@@ -46,8 +56,11 @@ class Features:
         implied = None
         if sigma > 0:
             implied = 0.5 * (1 + erf((r.btc_price - self.open) / (sigma * sqrt(left)) / sqrt(2)))
+        ref = next((m for t, m in reversed(self.mids) if t <= self.t - 10), self.mids[0][1])
         return {"elapsed": self.t, "left": left, "sigma": sigma, "implied": implied,
-                "bid": r.bid, "ask": r.ask, "spread": r.ask - r.bid}
+                "bid": r.bid, "ask": r.ask, "spread": r.ask - r.bid,
+                "gap": r.btc_price - self.open, "flips": self.flips,
+                "mid_chg_10": (r.bid + r.ask) / 2 - ref}
 
     def price_ago(self, seconds: float) -> float | None:
         for t, price, _ in reversed(self.hist):
@@ -104,6 +117,33 @@ class LateLockIn(_HoldToEnd):
         if self.direction == 1:
             return x["implied"] >= self.certainty and x["ask"] <= self.max_price
         return x["implied"] <= 1 - self.certainty and x["bid"] >= 1 - self.max_price
+
+
+class FairValueV2(FairValue):
+    """fair_value plus the filters that separated winning from losing trades on recorded data.
+
+    Besides edge > threshold and a tight spread it requires:
+      - BTC not choppy: the gap to the start changed sign at most `max_flips` times
+        (a gap-based probability is unreliable when BTC keeps crossing its start);
+      - early entry: at most `max_elapsed` seconds in (late entries lost on average);
+      - the market still lags: its midpoint did NOT move in the gap's direction over the
+        last 10 seconds, so the mispricing has not started to close.
+    """
+
+    def __init__(self, direction: int = 1, threshold: float = 0.08, max_spread: float = 0.06,
+                 max_flips: int = 4, max_elapsed: float = 120, require_lag: bool = True) -> None:
+        super().__init__(direction, threshold, max_spread)
+        self.max_flips, self.max_elapsed, self.require_lag = max_flips, max_elapsed, require_lag
+
+    def want(self, x: dict) -> bool:
+        if not super().want(x) or x["flips"] > self.max_flips or x["elapsed"] > self.max_elapsed:
+            return False
+        return not self.require_lag or (x["mid_chg_10"] > 0) != (x["gap"] > 0)
+
+
+class FairValueV2No(FairValueV2):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)
 
 
 class FairValueNo(FairValue):
