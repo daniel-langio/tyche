@@ -94,3 +94,27 @@ def test_v2_skips_a_choppy_btc():
 
 def test_v2_registered_with_native_sides():
     assert sides("fair_value_v2") == ("yes",) and sides("fair_value_v2_no") == ("no",)
+
+# --- fair_value_v3 ----------------------------------------------------------
+from tyche.strategies.edge import FairValueV3, FairValueV3No
+
+def test_v3_skips_contrarian_entries_that_v2_takes():
+    # BTC stays just below its start (implied Up ~0.47, no sign flips) while the YES ask is ~0.22 and drifting up:
+    # v2 buys the cheap contrarian side, v3 requires the BTC gap to already favour the side.
+    below = lambda s: 100 if s == 0 else 99 + 0.5 * (1 if s % 2 else -1)
+    rows = market(below, lambda s: 0.20 + 0.001 * s, 200)
+    v2_log, v3_log = [], []
+    backtest(rows, FairValueV2(), log=v2_log)
+    backtest(rows, FairValueV3(), log=v3_log)
+    assert v2_log and not v3_log
+
+def test_v3_still_buys_when_btc_favours_the_side():
+    log = []
+    backtest(market(steady_up, lambda s: 0.5), FairValueV3(), settle=True, log=log)
+    assert log and log[0][2] > 0.4
+    down = market(lambda s: 100 - 0.5 * s, lambda s: 0.5 + 0.0008 * s, 200)  # BTC falls, YES quote still drifting up
+    nlog = []
+    assert backtest(down, FairValueV3No(), side="no", settle=True, log=nlog) > 0.4 and nlog
+
+def test_v3_registered():
+    assert sides("fair_value_v3") == ("yes",) and sides("fair_value_v3_no") == ("no",)
