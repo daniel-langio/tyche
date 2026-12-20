@@ -1,7 +1,7 @@
 from tyche.backtests.engine import backtest
 from tyche.backtests.run_day import STRATEGIES, sides
 from tyche.data.observations import Observation
-from tyche.strategies.dip_bump import DipBump, DipBumpNo
+from tyche.strategies.dip_bump import DipBump, DipBumpNo, DipBumpTurn, DipBumpTurnNo
 
 def obs(sec, mid, half=0.01):
     return Observation(int(sec * 1000), 100.0, mid, mid - half, mid + half)
@@ -45,3 +45,27 @@ def test_no_side_trades_the_other_token():
     log = []
     assert backtest(rows, DipBumpNo(), side="no", log=log) > 0.05 and len(log) == 1
     assert sides("dip_bump_no") == ("no",) and "dip_bump" in STRATEGIES
+
+
+def test_turn_mode_waits_for_the_rebound_not_the_low():
+    # open 0.50, dip to 0.30, rebound: low-mode buys at the dip, turn-mode only after the price turns up
+    rows = series((0.5, 12), (0.45, 2), (0.35, 3), (0.30, 6), (0.31, 2), (0.33, 2), (0.36, 2), (0.45, 8))
+    low_log, turn_log = [], []
+    backtest(rows, DipBump(), log=low_log)
+    backtest(rows, DipBumpTurn(), log=turn_log)
+    assert low_log and turn_log and turn_log[0][0] > low_log[0][0]  # turn enters later, after the low
+    assert backtest(rows, DipBumpTurn()) > 0
+
+def test_turn_mode_skips_a_falling_market():
+    log = []
+    backtest(series((0.5, 12), (0.45, 3), (0.40, 3), (0.35, 3), (0.30, 3), (0.25, 3), (0.20, 30)), DipBumpTurn(), log=log)
+    assert not log  # never turns up, so never buys
+
+def test_turn_mode_skips_when_the_bump_is_already_spent():
+    # dips to 0.30, then jumps straight to 0.40 (10c above the low): the bump has already happened
+    log = []
+    backtest(series((0.5, 12), (0.30, 8), (0.40, 30)), DipBumpTurn(slope_secs=3), log=log)
+    assert not log
+
+def test_turn_variants_registered():
+    assert sides("dip_bump_turn") == ("yes",) and sides("dip_bump_turn_no") == ("no",)
