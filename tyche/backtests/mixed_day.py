@@ -21,13 +21,16 @@ def evaluate(train, test, min_trades: int = 8) -> dict:
     def total(f, markets):
         return round(sum(f(rows) for rows in markets), 6)
     def score(f, markets, settle=False):
-        """f(rows, log, settle) -> pnl. Win rate is winning markets / all markets in the set."""
-        pnls, played = [], 0
+        """f(rows, log, settle) -> pnl. Win rate is winning markets / played markets, of all markets."""
+        pnls, played = [], []
         for rows in markets:
             log = []
-            pnls.append(f(rows, log, settle))
-            played += bool(log)
-        return {"pnl": round(sum(pnls), 6), "win_rate": f"{sum(p > 0 for p in pnls)}/{len(markets)}", "played": played}
+            pnl = f(rows, log, settle)
+            pnls.append(pnl)
+            if log:
+                played.append(pnl)
+        return {"pnl": round(sum(pnls), 6), "win_rate": f"{sum(p > 0 for p in played)}/{len(played)}",
+                "markets": len(markets)}
     mixed = lambda r, log, settle: run_mixed(r, policy, settle=settle, log=log)
     arms = {arm_name(n, s): score(lambda r, log, st, n=n, s=s: backtest(r, _signal(n), side=s, settle=st, log=log), test)
             for n, s in ARMS}
