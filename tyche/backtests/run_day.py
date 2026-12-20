@@ -12,6 +12,7 @@ from .engine import backtest
 from ..strategies.momentum import momentum
 from ..strategies.mean_reversion import mean_reversion
 from ..strategies.trend_following import TrendFollowing
+from ..strategies.dip_bump import DipBump, DipBumpNo
 from ..strategies.early_stable import EarlyStable
 from ..strategies.edge import (EdgeMeanReversion, EdgeMomentum, EdgeTrendFollowing, FairValue,
                                FairValueNo, LateLockIn, LateLockInNo, VolBreakout)
@@ -29,9 +30,12 @@ STRATEGIES = {
     "fair_value_no": FairValueNo,
     "late_lockin": LateLockIn,
     "late_lockin_no": LateLockInNo,
+    "dip_bump": DipBump,
+    "dip_bump_no": DipBumpNo,
 }
 # Strategies that already pick a side; every other one also runs as its inverse (NO).
-NATIVE_SIDE = {"fair_value": "yes", "fair_value_no": "no", "late_lockin": "yes", "late_lockin_no": "no"}
+NATIVE_SIDE = {"fair_value": "yes", "fair_value_no": "no", "late_lockin": "yes", "late_lockin_no": "no",
+               "dip_bump": "yes", "dip_bump_no": "no"}
 
 def sides(name: str) -> tuple:
     return (NATIVE_SIDE[name],) if name in NATIVE_SIDE else ("yes", "no")
