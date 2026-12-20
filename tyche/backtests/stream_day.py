@@ -12,12 +12,19 @@ from ..data.historical import load_market_csv
 from .engine import backtest
 from .run_day import STRATEGIES
 
+def _variants(strategies):
+    for k in strategies:
+        yield k, k, "yes"
+        yield f"inverse_{k}", k, "no"  # same signal, trade NO instead of YES
+
 def stream(markets, strategies, limit: int = 50) -> dict:
     """markets: iterable of (name, observations_csv_text), consumed lazily.
 
-    Each market is downloaded once and run through every strategy.
+    Each market is downloaded once and run through every strategy and its
+    inverse, both marked-to-market and held-to-settlement.
     """
-    reports = {k: {"strategy": k, "limit": limit, "tested_markets": 0, "results": []} for k in strategies}
+    variants = list(_variants(strategies))
+    reports = {n: {"strategy": n, "limit": limit, "results": []} for n, _, _ in variants}
     tested = 0
     for name, text in markets:
         with tempfile.TemporaryDirectory() as tmp:
@@ -26,18 +33,24 @@ def stream(markets, strategies, limit: int = 50) -> dict:
             rows = load_market_csv(path)
         tested += 1
         line = []
-        for k in strategies:
-            signal = STRATEGIES[k]() if k == "trend_following" else STRATEGIES[k]
-            pnl = backtest(rows, signal)
-            reports[k]["results"].append({"market": name, "pnl_per_share_usd": round(pnl, 8), "observations": len(rows)})
-            line.append(f"{k}={pnl:.4f}")
-        print(f"{tested}/{limit} {name} {' '.join(line)}", flush=True)
+        for vname, k, side in variants:
+            def signal():
+                return STRATEGIES[k]() if k == "trend_following" else STRATEGIES[k]
+            mtm = backtest(rows, signal(), side=side)
+            settled = backtest(rows, signal(), side=side, settle=True)
+            reports[vname]["results"].append({"market": name, "pnl_per_share_usd": round(mtm, 8),
+                                              "settled_pnl_per_share_usd": round(settled, 8),
+                                              "observations": len(rows)})
+            line.append(f"{vname}={mtm:.2f}/{settled:.2f}")
+        print(f"{tested}/{limit} {name} (mtm/settled) {' '.join(line)}", flush=True)
         if tested >= limit:
             break
     for r in reports.values():
         r["tested_markets"] = len(r["results"])
         r["total_pnl_per_share_usd"] = round(sum(x["pnl_per_share_usd"] for x in r["results"]), 8)
-        r["limitations"] = "One YES share per market; next-observation bid/ask; no slippage, fees, settlement, or market depth."
+        r["total_settled_pnl_per_share_usd"] = round(sum(x["settled_pnl_per_share_usd"] for x in r["results"]), 8)
+        r["limitations"] = ("One share per market; next-observation bid/ask; no slippage, fees or depth. "
+                            "Settled = $1/$0 by first vs last BTC price in the data (approximates Chainlink rule).")
     return reports
 
 def main() -> None:
@@ -52,7 +65,7 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"date": args.date, "reports": reports}, indent=2) + "\n", encoding="utf-8")
     for k, r in reports.items():
-        print(f"{k}: {r['tested_markets']} markets; PnL/share: {r['total_pnl_per_share_usd']}")
+        print(f"{k}: {r['tested_markets']} markets; mtm {r['total_pnl_per_share_usd']}; settled {r['total_settled_pnl_per_share_usd']}")
 
 if __name__ == "__main__":
     main()

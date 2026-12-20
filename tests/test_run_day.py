@@ -48,3 +48,12 @@ def test_stream_stops_at_limit():
     reports = stream(markets(), ["trend_following", "momentum", "mean_reversion"], limit=3)
     assert {r["tested_markets"] for r in reports.values()} == {3}
     assert len(pulled) == 3  # lazy: never fetched market 4
+
+def test_inverse_and_settlement():
+    from tyche.backtests.engine import backtest
+    from tyche.data.observations import Observation
+    rows = [Observation(i, 100 + i, 0.5, 0.48, 0.52) for i in range(1, 5)]  # BTC rises
+    hold = lambda h: 1
+    assert round(backtest(rows, hold, settle=True), 6) == round(1 - 0.52, 6)           # YES wins
+    assert round(backtest(rows, hold, side="no", settle=True), 6) == round(0 - 0.52, 6)  # NO ask = 1-0.48
+    assert round(backtest(rows, hold, side="no"), 6) == round((1 - 0.52) - (1 - 0.48), 6)  # sell NO at 1-ask
