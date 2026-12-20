@@ -1,0 +1,80 @@
+TYCHE PROFIT-SHARE LICENSE (DRAFT v0.1)
+
+Copyright (c) 2026 Daniel Langio (GitHub: daniel-langio)
+
+INTERIM STATUS: NO USE, NO COPY UNTIL REVIEWED
+   This license is a draft. It has not been checked by a lawyer and it is NOT YET IN FORCE. Until the
+   Licensor removes this section and the "DRAFT" marking and publishes a final version, NO LICENSE IS
+   GRANTED: you may not use, copy, modify, run, redistribute or build on the Software. All rights are
+   reserved by the Licensor. The only exception is what GitHub's Terms of Service give everyone: the
+   right to view this repository and to fork it on GitHub.
+   The terms below are the terms that will apply, from the day the final version is published, to
+   copies obtained after that day.
+
+This is a source-available license, not an open-source license.
+
+0. Research project
+   Tyche is a research project: an experiment in backtesting and paper trading prediction-market
+   strategies. It is published for study and experimentation. It is not a product or a service, it is
+   not offered to the public as a trading tool, and it is not financial, investment or legal advice.
+
+1. Definitions
+   "Software" means the Tyche source code, documentation and data files in this repository, and any
+   copy, modification or derivative of them, including trading strategies derived from them.
+   "Licensor" means Daniel Langio, reachable through the GitHub profile github.com/daniel-langio.
+   "Real-Money Use" means using the Software, or any signal, rule or decision produced by the Software
+   or a derivative of it, to decide or place trades with money or assets that can be lost or gained.
+   "Net Profit" means, for a calendar month, the realized gains minus the realized losses, trading fees
+   and network fees of all trades whose entry or exit was decided with the help of the Software, as
+   shown in the user's own trading records. A loss in a month is carried forward and deducted from
+   later Net Profit of the same user; no payment is owed for a month whose carried Net Profit is zero
+   or negative.
+
+2. Free use
+   You may view, copy, modify, run and share the Software, at no charge, for research, education,
+   backtesting and paper trading (simulated trading with no real money), provided that you keep this
+   license and the copyright notice with every copy.
+
+3. Real-Money Use and profit share
+   If you engage in Real-Money Use, you owe the Licensor 50% (fifty percent) of your Net Profit
+   attributable to it, calculated and paid per calendar month, within 30 days after the month ends,
+   by bank transfer, to the bank account the Licensor gives you in writing, together with a short written
+   statement of the calculation. Amounts are calculated in US dollars (a stablecoin counts as its dollar
+   value) and may be paid in the equivalent amount of another currency at the rate on the payment date.
+   Bank charges are paid by the payer. You must keep the
+   records that support it for 24 months and give the Licensor a copy on written request.
+   You may not use the Software for Real-Money Use if doing so is unlawful where you live, or if the
+   venue's terms (for example Polymarket's terms and geographic restrictions) forbid you from trading.
+
+4. Derivatives
+   Anything you distribute that contains or is derived from the Software must carry this license, so
+   that section 3 applies to its users too.
+
+5. Termination
+   This license ends automatically if you breach it, including by not paying an amount due under
+   section 3. Sections 3, 6, 7 and 8 survive termination for amounts already accrued.
+
+6. No responsibility for what you do with it
+   The Licensor has no responsibility, and accepts no liability, for what anyone does with the Software:
+   how it is run, what is traded, with which funds, on which venue, or whether that is lawful where you
+   live. You are the only person responsible for your use, your trades, your losses, your taxes and your
+   compliance with the law and with the rules of any venue. The one thing the Licensor receives is the
+   profit share in section 3, which is a payment owed by you when your Real-Money Use makes a profit; it
+   does not make the Licensor a participant in, adviser on, or manager of your trading.
+
+7. No warranty, no advice
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. It is research code; it is not
+   financial, investment or legal advice, and backtests and paper results do not predict real results.
+   Trading can lose all of your money.
+
+8. Limitation of liability
+   To the extent allowed by law, the Licensor is not liable for any loss or damage arising from the
+   Software or its use, including trading losses.
+
+9. Governing law
+   This license is governed by the law of Madagascar. Disputes go to the competent courts of
+   Antananarivo, Madagascar. Where a mandatory rule of your country protects you, it still applies.
+
+10. GitHub
+   If the Software is hosted on GitHub, GitHub's Terms of Service also let others view and fork it on
+   GitHub; those rights do not include Real-Money Use without section 3.
