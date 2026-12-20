@@ -19,7 +19,18 @@ def evaluate(train, test, min_trades: int = 8) -> dict:
     policy, stats = fit(train, min_trades)
     def total(f, markets):
         return round(sum(f(rows) for rows in markets), 6)
-    arms = {f"{n}{'' if s == 'yes' else '_inverse'}": total(lambda r, n=n, s=s: backtest(r, _signal(n), side=s), test)
+    def score(f, markets, settle=False):
+        """f(rows, log, settle) -> pnl. Returns PnL plus win rate over markets that were played."""
+        pnls = []
+        for rows in markets:
+            log = []
+            pnl = f(rows, log, settle)
+            if log:
+                pnls.append(pnl)
+        wins = sum(p > 0 for p in pnls)
+        return {"pnl": total(lambda r: f(r, [], settle), markets), "win_rate": f"{wins}/{len(pnls)}"}
+    mixed = lambda r, log, settle: run_mixed(r, policy, settle=settle, log=log)
+    arms = {f"{n}{'' if s == 'yes' else '_inverse'}": score(lambda r, log, st, n=n, s=s: backtest(r, _signal(n), side=s, settle=st, log=log), test)
             for n, s in ARMS}
     return {
         "train_markets": len(train), "test_markets": len(test),
@@ -27,10 +38,10 @@ def evaluate(train, test, min_trades: int = 8) -> dict:
         "learned": {f"{p}/{l}": {f"{a[0]}{'' if a[1] == 'yes' else '_inverse'}": {"trades": n, "mean_pnl": round(m, 4)}
                                  for a, (n, m) in sorted(arms_.items())}
                     for (p, l), arms_ in sorted(stats.items())},
-        "train_pnl_mixed": total(lambda r: run_mixed(r, policy), train),
-        "test_pnl_mixed": total(lambda r: run_mixed(r, policy), test),
-        "test_pnl_mixed_settled": total(lambda r: run_mixed(r, policy, settle=True), test),
-        "test_pnl_arms": arms,
+        "train_mixed": score(mixed, train),
+        "test_mixed": score(mixed, test),
+        "test_mixed_settled": score(mixed, test, settle=True),
+        "test_arms": arms,
     }
 
 def main() -> None:

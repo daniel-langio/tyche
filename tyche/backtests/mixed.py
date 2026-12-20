@@ -41,8 +41,11 @@ def fit(markets, min_trades: int = 8):
             policy[b] = max(eligible, key=eligible.get)
     return policy, stats
 
-def run_mixed(rows, policy, settle: bool = False) -> float:
-    """PnL per share of the mixed strategy on one market (same fills as engine.backtest)."""
+def run_mixed(rows, policy, settle: bool = False, log: list | None = None) -> float:
+    """PnL per share of the mixed strategy on one market (same fills as engine.backtest).
+
+    log, if given, receives the entry index of every trade (empty list = market not played).
+    """
     sigs = {name: _signal(name) for name in STRATEGIES}
     cash, pos = 0.0, None  # pos = (name, side, cost)
     prices = {"yes": (lambda r: r.ask, lambda r: r.bid), "no": (lambda r: 1 - r.bid, lambda r: 1 - r.ask)}
@@ -54,6 +57,8 @@ def run_mixed(rows, policy, settle: bool = False) -> float:
                 cost = prices[arm[1]][0](rows[i])
                 cash -= cost
                 pos = (arm[0], arm[1], cost)
+                if log is not None:
+                    log.append(i)
         elif d[pos[0]] == -1:
             cash += prices[pos[1]][1](rows[i])
             pos = None

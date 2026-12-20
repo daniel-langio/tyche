@@ -26,7 +26,7 @@ jobs:
         if: always()
         run: |
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
-          python -c "import json;d=json.load(open('results/stream.json'));[print(f\"{k}: {r['tested_markets']} markets, mtm {r['total_pnl_per_share_usd']}, settled {r['total_settled_pnl_per_share_usd']}\") for k,r in d['reports'].items()]" >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json;d=json.load(open('results/stream.json'));[print(f\"{k}: {r['tested_markets']} markets, mtm {r['total_pnl_per_share_usd']}, settled {r['total_settled_pnl_per_share_usd']}, wins {r['win_rate']}\") for k,r in d['reports'].items()]" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
   mixed:
     runs-on: ubuntu-latest

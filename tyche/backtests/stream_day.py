@@ -36,10 +36,11 @@ def stream(markets, strategies, limit: int = 50) -> dict:
         for vname, k, side in variants:
             def signal():
                 return STRATEGIES[k]() if k == "trend_following" else STRATEGIES[k]
-            mtm = backtest(rows, signal(), side=side)
+            log = []
+            mtm = backtest(rows, signal(), side=side, log=log)
             settled = backtest(rows, signal(), side=side, settle=True)
             reports[vname]["results"].append({"market": name, "pnl_per_share_usd": round(mtm, 8),
-                                              "settled_pnl_per_share_usd": round(settled, 8),
+                                              "settled_pnl_per_share_usd": round(settled, 8), "played": bool(log),
                                               "observations": len(rows)})
             line.append(f"{vname}={mtm:.2f}/{settled:.2f}")
         print(f"{tested}/{limit} {name} (mtm/settled) {' '.join(line)}", flush=True)
@@ -49,6 +50,9 @@ def stream(markets, strategies, limit: int = 50) -> dict:
         r["tested_markets"] = len(r["results"])
         r["total_pnl_per_share_usd"] = round(sum(x["pnl_per_share_usd"] for x in r["results"]), 8)
         r["total_settled_pnl_per_share_usd"] = round(sum(x["settled_pnl_per_share_usd"] for x in r["results"]), 8)
+        played = [x for x in r["results"] if x["played"]]
+        r["win_rate"] = f"{sum(x['pnl_per_share_usd'] > 0 for x in played)}/{len(played)}"
+        r["win_rate_settled"] = f"{sum(x['settled_pnl_per_share_usd'] > 0 for x in played)}/{len(played)}"
         r["limitations"] = ("One share per market; next-observation bid/ask; no slippage, fees or depth. "
                             "Settled: a held share pays $1 only if its side wins (YES/Up: last BTC >= first BTC; NO/Down: otherwise), else $0; approximates the Chainlink rule.")
     return reports
@@ -65,7 +69,7 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"date": args.date, "reports": reports}, indent=2) + "\n", encoding="utf-8")
     for k, r in reports.items():
-        print(f"{k}: {r['tested_markets']} markets; mtm {r['total_pnl_per_share_usd']}; settled {r['total_settled_pnl_per_share_usd']}")
+        print(f"{k}: {r['tested_markets']} markets; mtm {r['total_pnl_per_share_usd']}; settled {r['total_settled_pnl_per_share_usd']}; wins {r['win_rate']} (settled {r['win_rate_settled']})")
 
 if __name__ == "__main__":
     main()
