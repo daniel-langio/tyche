@@ -50,7 +50,7 @@ def stream(markets, strategies, limit: int = 50) -> dict:
         r["total_pnl_per_share_usd"] = round(sum(x["pnl_per_share_usd"] for x in r["results"]), 8)
         r["total_settled_pnl_per_share_usd"] = round(sum(x["settled_pnl_per_share_usd"] for x in r["results"]), 8)
         r["limitations"] = ("One share per market; next-observation bid/ask; no slippage, fees or depth. "
-                            "Settled = $1/$0 by first vs last BTC price in the data (approximates Chainlink rule).")
+                            "Settled: a held share pays $1 only if its side wins (YES/Up: last BTC >= first BTC; NO/Down: otherwise), else $0; approximates the Chainlink rule.")
     return reports
 
 def main() -> None:
