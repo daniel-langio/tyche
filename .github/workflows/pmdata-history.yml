@@ -23,10 +23,11 @@ jobs:
           python -m tyche.data.pmdata_download 2026-11-14
           python -m tyche.data.pmdata_download 2026-11-07
           python -m tyche.data.pmdata_download 2026-11-04
-      - uses: actions/upload-artifact@v4
+      - name: Upload archives to Google Drive
         if: always()
-        with:
-          name: pmdata-historical-archives
-          path: data/downloads/*.zip
-          if-no-files-found: warn
-          retention-days: 7
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ vars.GDRIVE_FOLDER_ID }}
+        run: |
+          python -m pip install -e .
+          python -m tyche.data.gdrive upload data/downloads/*.zip
