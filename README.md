@@ -29,7 +29,7 @@ Les flux API temps réel, l'archivage Parquet et les modèles entraînés resten
 
 ## License
 
-Draft [Tyche Profit-Share License](LICENSE): free for research, backtesting and paper trading; a 50% share of net profit for real-money use. Source-available, not open source. Not legal advice; see the PR discussion before relying on it.
+Draft [Tyche Profit-Share License](LICENSE). **Until the review is done and the final version is published, no use and no copy is permitted** (all rights reserved; GitHub's view-and-fork rights aside). The planned terms: free for research, backtesting and paper trading; 50% of net profit for real-money use. Source-available, not open source. Not legal advice.
 
 ## Live paper trading
 
