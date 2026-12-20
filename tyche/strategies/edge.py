@@ -169,6 +169,42 @@ class FairValueV3No(FairValueV3):
         super().__init__(direction=-1, **kw)
 
 
+class FairValueV4(FairValueV3):
+    """fair_value_v3 with an exit: sell at entry + `take_profit`, or at `exit_secs`, whichever is first.
+
+    v3 holds to settlement. v4 sells at the quote instead (bid for YES, 1 - ask for NO), so its result
+    depends on the quote path after entry, which recorded data shows can disagree with the BTC outcome.
+    No entry is made at or after `exit_secs`. One entry per market."""
+
+    def __init__(self, direction: int = 1, take_profit: float = 0.20, exit_secs: float = 210, **kw) -> None:
+        super().__init__(direction, **kw)
+        if take_profit <= 0 or exit_secs <= self.min_elapsed:
+            raise ValueError("take_profit must be positive and exit_secs later than the first entry time")
+        self.take_profit, self.exit_secs = take_profit, exit_secs
+        self.entry: float | None = None
+        self.done = False
+
+    def __call__(self, rows: Sequence[Observation]) -> int:
+        if not rows or self.done:
+            return 0
+        x, last = self.features.update(rows), rows[-1]
+        buy, sell = (last.ask, last.bid) if self.direction == 1 else (1 - last.bid, 1 - last.ask)
+        if self.entry is not None:
+            if sell >= self.entry + self.take_profit or x["elapsed"] >= self.exit_secs:
+                self.done = True
+                return -1
+            return 1
+        if (x and x["implied"] is not None and self.min_elapsed <= x["elapsed"] < self.exit_secs and self.want(x)):
+            self.entry = buy
+            return 1
+        return 0
+
+
+class FairValueV4No(FairValueV4):
+    def __init__(self, **kw) -> None:
+        super().__init__(direction=-1, **kw)
+
+
 class FairValueV2No(FairValueV2):
     def __init__(self, **kw) -> None:
         super().__init__(direction=-1, **kw)

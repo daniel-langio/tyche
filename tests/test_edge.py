@@ -156,3 +156,32 @@ def test_v3_still_buys_when_btc_favours_the_side():
 
 def test_v3_registered():
     assert sides("fair_value_v3") == ("yes",) and sides("fair_value_v3_no") == ("no",)
+
+# --- fair_value_v4 (v3 entry, take-profit and time stop) ---------------------
+from tyche.strategies.edge import FairValueV4, FairValueV4No
+
+def test_v4_sells_at_the_take_profit_not_the_end():
+    # enters near 15s at ask ~0.51; the quote jumps to 0.80 at 60s, so bid 0.79 >= 0.51 + 0.20
+    rows = market(steady_up, lambda s: 0.5 if s < 60 else 0.8, 240)
+    log = []
+    pnl = backtest(rows, FairValueV4(), log=log)
+    assert len(log) == 1 and log[0][1] < len(rows) - 1 and 0.25 < pnl < 0.3  # sold ~0.79, bought ~0.51
+
+def test_v4_sells_anyway_at_3_30():
+    rows = market(steady_up, lambda s: 0.5, 260)  # quote never moves: no take-profit
+    log = []
+    backtest(rows, FairValueV4(), log=log)
+    assert len(log) == 1 and 210 <= log[0][1] <= 211  # exit signal at 3:30, fill on the next row
+
+def test_v4_makes_no_entry_at_or_after_the_time_stop():
+    rows = market(steady_up, lambda s: 0.99 if s < 215 else 0.5, 260)  # only cheap after 3:35
+    log = []
+    backtest(rows, FairValueV4(), log=log)
+    assert not log
+
+def test_v4_no_twin_and_registry():
+    down = market(lambda s: 100 - 0.3 * s, lambda s: 0.5 + 0.0008 * s if s < 60 else 0.2, 240)
+    log = []
+    pnl = backtest(down, FairValueV4No(), side="no", log=log)
+    assert len(log) == 1 and pnl > 0.2 and log[0][1] < len(down) - 1  # NO price rose with the YES quote falling
+    assert sides("fair_value_v4") == ("yes",) and sides("fair_value_v4_no") == ("no",)

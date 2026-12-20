@@ -15,7 +15,7 @@ from ..strategies.trend_following import TrendFollowing
 from ..strategies.dip_bump import DipBump, DipBumpNo, DipBumpTurn, DipBumpTurnNo
 from ..strategies.early_stable import EarlyStable
 from ..strategies.edge import (CheapReversal, CheapReversalNo, EdgeMeanReversion, EdgeMomentum, EdgeTrendFollowing,
-                               FairValue, FairValueNo, FairValueV2, FairValueV2No, FairValueV3, FairValueV3No,
+                               FairValue, FairValueNo, FairValueV2, FairValueV2No, FairValueV3, FairValueV3No, FairValueV4, FairValueV4No,
                                LateLockIn, LateLockInNo,
                                VolBreakout)
 
@@ -34,6 +34,8 @@ STRATEGIES = {
     "fair_value_v2_no": FairValueV2No,
     "fair_value_v3": FairValueV3,
     "fair_value_v3_no": FairValueV3No,
+    "fair_value_v4": FairValueV4,
+    "fair_value_v4_no": FairValueV4No,
     "cheap_reversal": CheapReversal,
     "cheap_reversal_no": CheapReversalNo,
     "late_lockin": LateLockIn,
@@ -45,7 +47,8 @@ STRATEGIES = {
 }
 # Strategies that already pick a side; every other one also runs as its inverse (NO).
 NATIVE_SIDE = {"fair_value": "yes", "fair_value_no": "no", "fair_value_v2": "yes", "fair_value_v2_no": "no",
-               "fair_value_v3": "yes", "fair_value_v3_no": "no", "cheap_reversal": "yes", "cheap_reversal_no": "no",
+               "fair_value_v3": "yes", "fair_value_v3_no": "no",
+               "fair_value_v4": "yes", "fair_value_v4_no": "no", "cheap_reversal": "yes", "cheap_reversal_no": "no",
                "late_lockin": "yes", "late_lockin_no": "no", "dip_bump": "yes", "dip_bump_no": "no",
                "dip_bump_turn": "yes", "dip_bump_turn_no": "no"}
 

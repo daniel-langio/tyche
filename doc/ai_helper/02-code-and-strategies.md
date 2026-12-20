@@ -4,7 +4,7 @@
 - `tyche/data/observations.py`: `Observation(timestamp_ms, btc_price, market_probability, bid, ask)`, validated.
 - `tyche/backtests/engine.py`: `backtest(rows, signal, fee, side, settle, log)`. The signal is computed on `rows[:i]` and **fills at row i** (the next quote). `side="no"` trades the NO token. `settle=True` pays an open position $1/$0. `log` collects `(entry_index, exit_index, pnl)`.
 - `tyche/backtests/run_day.py`: the registry. `STRATEGIES` maps names to a function or a class (classes are stateful and get a fresh instance per market via `make_signal`). `NATIVE_SIDE` lists strategies that choose their own side. Others also run as `<name>_inverse` on NO. `sides()` and `arm_name()` derive the arms.
-- `tyche/strategies/`: `momentum`, `mean_reversion`, `trend_following`, `early_stable`, `dip_bump`, and `edge.py` (BTC-gap strategies: `Features`, fair value v1/v2/v3, late lock-in, edge-gated, vol breakout, cheap reversal).
+- `tyche/strategies/`: `momentum`, `mean_reversion`, `trend_following`, `early_stable`, `dip_bump`, and `edge.py` (BTC-gap strategies: `Features`, fair value v1/v2/v3/v4 (v4 = v3 plus a +0.20 take-profit and a 3:30 time stop), late lock-in, edge-gated, vol breakout, cheap reversal).
 - `tyche/backtests/stream_day.py` (all strategies on a Drive day, one market at a time), `mixed.py`/`mixed_day.py` (walk-forward mixed strategy), `trade_features.py` and `export_example.py` (analysis dumps).
 - `tyche/data/drive_sync.py` (stream markets from Drive, normalizing raw files), `normalize.py`, `gdrive.py`.
 - `tyche/live/`: `feed.py` (public APIs), `paper.py` (runner), `stats.py`, `readme.py`, `report.py`.

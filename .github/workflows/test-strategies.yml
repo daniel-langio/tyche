@@ -59,6 +59,7 @@ jobs:
           - {name: Fair_value, ids: 'fair_value fair_value_no'}
           - {name: Fair_value_v2, ids: 'fair_value_v2 fair_value_v2_no'}
           - {name: Fair_value_v3, ids: 'fair_value_v3 fair_value_v3_no'}
+          - {name: Fair_value_v4, ids: 'fair_value_v4 fair_value_v4_no'}
           - {name: Late_lockin, ids: 'late_lockin late_lockin_no'}
           - {name: Cheap_reversal, ids: 'cheap_reversal cheap_reversal_no'}
           - {name: Dip_bump, ids: 'dip_bump dip_bump_no'}
