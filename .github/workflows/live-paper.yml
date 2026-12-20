@@ -1,0 +1,56 @@
+name: Live paper trading
+# Paper trading only: reads public Polymarket and BTC prices, places no orders, needs no secrets.
+# A job may run at most 6 hours, so a new one starts every 6 hours (4 per day) and commits its
+# trades to the live-results branch. Summaries: python -m tyche.live.report runs/*.jsonl
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes to run (default 335, the longest that fits a 6-hour job)'
+        default: '335'
+concurrency:
+  group: live-paper
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - name: Run live paper trading
+        run: |
+          echo "STAMP=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+          python -m tyche.live.paper --minutes "${{ inputs.minutes || '335' }}" --out "results/live/run-$(date -u +%Y%m%d-%H%M).jsonl"
+      - name: Summary
+        if: always()
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python -m tyche.live.report results/live/*.jsonl >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit results to the live-results branch
+        if: always()
+        run: |
+          set -e
+          repo="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git clone --quiet --depth 1 --branch live-results "$repo" results-wt 2>/dev/null || {
+            mkdir results-wt && git -C results-wt init -q -b live-results && git -C results-wt remote add origin "$repo"; }
+          mkdir -p results-wt/runs
+          cp results/live/*.jsonl results-wt/runs/
+          cd results-wt
+          git config user.name "tyche-live"
+          git config user.email "tyche-live@users.noreply.github.com"
+          git add runs
+          git commit -q -m "live paper results $STAMP" || exit 0
+          for attempt in 1 2 3; do
+            git push -q origin live-results && exit 0
+            git pull -q --rebase origin live-results
+          done
+          exit 1

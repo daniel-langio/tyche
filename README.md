@@ -24,3 +24,12 @@ pytest
 ```
 
 Les flux API temps réel, l'archivage Parquet et les modèles entraînés restent à intégrer. Le prototype n'est pas un bot de trading en production. Les backtests ne garantissent aucun profit : liquidité, spread, frais, latence et résolution des marchés doivent être pris en compte.
+
+## Live paper trading
+
+`.github/workflows/live-paper.yml` runs every strategy (and its NO/inverse variants, 30 arms) on live
+Polymarket BTC 5-minute Up/Down markets, 4 jobs per day of up to 335 minutes each. It only reads public
+prices (Polymarket gamma and CLOB book, Binance/Coinbase BTC spot), places **no orders** and needs no secrets.
+Fills follow the backtest engine (signal on the rows seen so far, fill at the next quote; one share; no fees,
+top of book only). Each run commits a JSONL file to the `live-results` branch;
+`python -m tyche.live.report runs/*.jsonl` prints one row per arm.

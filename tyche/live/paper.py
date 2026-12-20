@@ -1,0 +1,154 @@
+"""Live paper trading: every strategy arm trades each 5-minute BTC Up/Down market on live quotes.
+
+No orders are placed. Fills are simulated like the backtest engine: a signal computed on the
+rows seen so far fills at the NEXT row (buy at the ask, sell at the bid; NO prices are mirrored:
+NO ask = 1 - YES bid, NO bid = 1 - YES ask). A position still open when the market ends settles
+at $1 or $0 once Polymarket reports the outcome (BTC first-vs-last price is the fallback).
+One share per trade, no fees, top-of-book only.
+
+Usage: python -m tyche.live.paper --minutes 350 --out results/live/run.jsonl
+"""
+import argparse
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from ..backtests.run_day import STRATEGIES, arm_name, make_signal, sides
+from ..data.observations import Observation
+from . import feed
+
+WINDOW = 300
+SETTLE_GRACE = 900  # seconds after a market ends before falling back to the BTC proxy
+
+class LiveArm:
+    """One strategy on one side for one market. Mirrors engine.backtest, one row at a time."""
+
+    def __init__(self, name: str, side: str) -> None:
+        self.name, self.side, self.label = name, side, arm_name(name, side)
+        self.signal, self.rows, self.pending = make_signal(name), [], 0
+        self.entry: float | None = None
+        self.entry_ms: int | None = None
+        self.trades: list[dict] = []
+
+    def _prices(self, row: Observation) -> tuple[float, float]:
+        return (row.ask, row.bid) if self.side == "yes" else (1 - row.bid, 1 - row.ask)
+
+    def on_row(self, row: Observation) -> None:
+        buy, sell = self._prices(row)
+        if self.pending == 1 and self.entry is None:
+            self.entry, self.entry_ms = buy, row.timestamp_ms
+        elif self.pending == -1 and self.entry is not None:
+            self.trades.append({"entry": self.entry, "exit": sell, "exit_kind": "signal", "pnl": sell - self.entry,
+                                "pnl_mtm": sell - self.entry, "entry_ms": self.entry_ms, "exit_ms": row.timestamp_ms})
+            self.entry = None
+        self.rows.append(row)
+        self.pending = self.signal(self.rows)
+        if self.pending not in (-1, 0, 1):
+            raise ValueError("Signal must be -1, 0 or 1")
+
+    def settle(self, up: bool) -> None:
+        if self.entry is None or not self.rows:
+            return
+        payout = 1.0 if up == (self.side == "yes") else 0.0
+        mtm = self._prices(self.rows[-1])[1]
+        self.trades.append({"entry": self.entry, "exit": payout, "exit_kind": "settle", "pnl": payout - self.entry,
+                            "pnl_mtm": mtm - self.entry, "entry_ms": self.entry_ms, "exit_ms": self.rows[-1].timestamp_ms})
+        self.entry = None
+
+def make_arms() -> list[LiveArm]:
+    return [LiveArm(name, side) for name in STRATEGIES for side in sides(name)]
+
+def observation(ms: int, btc: float, bid: float, ask: float) -> Observation:
+    return Observation(timestamp_ms=ms, btc_price=btc, market_probability=(bid + ask) / 2, bid=bid, ask=ask)
+
+def write(out: Path, record: dict) -> None:
+    with out.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: float = 1.0) -> dict | None:
+    """Sample one market from its open to its close and feed every arm. Returns settlement state."""
+    try:
+        info = feed.market_info(window_start)
+    except Exception as exc:
+        write(out, {"type": "skip", "window": window_start, "reason": f"lookup failed: {exc}"})
+        return None
+    arms, first_btc, last_btc, rows, last_ms = make_arms(), None, None, 0, 0
+    while time.time() < window_start + WINDOW:
+        tick = time.time()
+        quotes_f = pool.submit(feed.up_quotes, info["up_token"])
+        btc_f = pool.submit(feed.btc_price)
+        try:
+            quotes, btc = quotes_f.result(), btc_f.result()
+        except Exception:
+            quotes, btc = None, None
+        ms = feed.now_ms()
+        if quotes and btc and ms > last_ms:
+            row = observation(ms, btc, *quotes)
+            first_btc = first_btc if first_btc is not None else btc
+            last_btc, last_ms, rows = btc, ms, rows + 1
+            for arm in arms:
+                arm.on_row(row)
+        time.sleep(max(0.0, poll - (time.time() - tick)))
+    return {"window": window_start, "slug": info["slug"], "arms": arms, "first_btc": first_btc,
+            "last_btc": last_btc, "rows": rows}
+
+def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
+    for arm in state["arms"]:
+        arm.settle(up)
+        for trade in arm.trades:
+            write(out, {"type": "trade", "arm": arm.label, "strategy": arm.name, "side": arm.side,
+                        "market": state["slug"], "window": state["window"], "proxy_outcome": proxy, **trade})
+    write(out, {"type": "market", "market": state["slug"], "window": state["window"], "rows": state["rows"],
+                "up": up, "proxy_outcome": proxy, "first_btc": state["first_btc"], "last_btc": state["last_btc"]})
+
+def settle_pending(pending: list, out: Path, force: bool = False) -> list:
+    still = []
+    for state in pending:
+        try:
+            up = feed.resolved_up(state["window"])
+        except Exception:
+            up = None
+        overdue = time.time() > state["window"] + WINDOW + SETTLE_GRACE
+        if up is not None:
+            finish(state, up, False, out)
+        elif (overdue or force) and state["first_btc"] is not None:
+            finish(state, state["last_btc"] >= state["first_btc"], True, out)
+        elif overdue or force:
+            write(out, {"type": "skip", "window": state["window"], "reason": "no data"})
+        else:
+            still.append(state)
+    return still
+
+def run(minutes: float, out: Path, poll: float = 1.0) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    end, pending = time.time() + minutes * 60, []
+    write(out, {"type": "start", "ts": time.time(), "strategies": len(STRATEGIES), "arms": len(make_arms()), "minutes": minutes})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        while True:
+            window = int(time.time() // WINDOW + 1) * WINDOW  # next full market
+            if window + WINDOW > end:
+                break
+            while time.time() < window:  # wait for the open, settling earlier markets meanwhile
+                pending = settle_pending(pending, out)
+                time.sleep(min(2.0, max(0.0, window - time.time())))
+            state = run_market(window, out, pool, poll)
+            if state:
+                pending.append(state)
+            pending = settle_pending(pending, out)
+        deadline = time.time() + SETTLE_GRACE
+        while pending and time.time() < deadline:
+            time.sleep(10)
+            pending = settle_pending(pending, out)
+        settle_pending(pending, out, force=True)
+    write(out, {"type": "end", "ts": time.time()})
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--minutes", type=float, default=350)
+    parser.add_argument("--out", type=Path, default=Path("results/live/run.jsonl"))
+    parser.add_argument("--poll", type=float, default=1.0)
+    args = parser.parse_args()
+    run(args.minutes, args.out, args.poll)
+
+if __name__ == "__main__":
+    main()
