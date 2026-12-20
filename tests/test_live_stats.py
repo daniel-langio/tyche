@@ -42,3 +42,14 @@ def test_readme_block_renders_and_is_idempotent(tmp_path):
 def test_empty_state(tmp_path):
     (tmp_path / "runs").mkdir()
     assert "No live runs recorded yet" in render(compute(tmp_path))
+
+def test_local_markets_are_read_in_time_order_and_skip_gaps(tmp_path):
+    from tyche.data.drive_sync import iter_local_markets
+    midnight = 1793750400  # 2026-11-04 00:00 UTC
+    for offset, text in ((0, "a"), (600, "c"), (300, "b")):
+        folder = tmp_path / "2026-11-04" / f"btc-updown-5m-{midnight + offset}"
+        folder.mkdir(parents=True)
+        (folder / "observations.csv").write_text(text)
+    (tmp_path / "2026-11-04" / f"btc-updown-5m-{midnight + 900}").mkdir()  # market without observations
+    got = list(iter_local_markets(tmp_path, "2026-11-04"))
+    assert [t for _, t in got] == ["a", "b", "c"] and got[0][0] == f"btc-updown-5m-{midnight}"

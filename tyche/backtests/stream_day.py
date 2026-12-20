@@ -7,7 +7,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
-from ..data.drive_sync import iter_markets
+from ..data.drive_sync import iter_local_markets, iter_markets
 from ..data.historical import load_market_csv
 from .engine import backtest
 from .run_day import NATIVE_SIDE, STRATEGIES, make_signal
@@ -62,13 +62,19 @@ def stream(markets, strategies, limit: int = 50) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--folder-id", required=True)
+    parser.add_argument("--folder-id", help="Google Drive folder (needs GOOGLE_SERVICE_ACCOUNT_JSON)")
+    parser.add_argument("--local", type=Path, help="read synced observations.csv files from this directory instead of Drive")
     parser.add_argument("--date", default="2026-11-04")
     parser.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=list(STRATEGIES))
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--output", type=Path, default=Path("results/stream.json"))
     args = parser.parse_args()
-    reports = stream(iter_markets(args.folder_id, args.date, 288), args.strategies, args.limit)
+    if not args.local and not args.folder_id:
+        parser.error("give --folder-id or --local")
+    markets = iter_local_markets(args.local, args.date, 288) if args.local else iter_markets(args.folder_id, args.date, 288)
+    reports = stream(markets, args.strategies, args.limit)
+    if not any(r["tested_markets"] for r in reports.values()):
+        raise SystemExit(f"no markets found for {args.date}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"date": args.date, "reports": reports}, indent=2) + "\n", encoding="utf-8")
     for k, r in reports.items():

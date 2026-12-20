@@ -14,7 +14,7 @@ Full rules and background: [doc/ai_helper/](doc/ai_helper/README.md). Read it be
 - **Report faithfully.** Say what failed, what was not verified and which caveats apply (the Drive data looks synthetic; backtests have no fees, slippage or depth).
 
 ## Commands
-- Backtest one strategy on a day: `python -m tyche.backtests.stream_day --folder-id "$TYCHE_DRIVE_FOLDER_ID" --date 2026-11-04 --strategies fair_value_v3 --limit 288`
+- Backtest one strategy on a day: `python -m tyche.backtests.stream_day --local data/raw --date 2026-11-04 --strategies fair_value_v3 --limit 288   # or --folder-id for Drive`
 - Live paper run (local test): `python -m tyche.live.paper --minutes 12 --out results/live/test.jsonl`
 - Rebuild live stats and the README block: `python -m tyche.live.readme`
 - Read a CI run: `python -m tyche.tools.ci_logs summary <run_id>` (also `trades`, `examples`)

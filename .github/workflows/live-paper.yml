@@ -6,18 +6,23 @@ name: Live paper trading
 on:
   schedule:
     - cron: '0 */6 * * *'
+  pull_request:
+    paths:
+      - 'tyche/live/**'
+      - '.github/workflows/live-paper.yml'
   workflow_dispatch:
     inputs:
       minutes:
         description: 'Minutes to run (default 335, the longest that fits a 6-hour job)'
         default: '335'
-concurrency:
-  group: live-paper
-  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
-  live:
+  Live:
+    if: github.event_name != 'pull_request'
+    concurrency:
+      group: live-paper
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 358
     steps:
@@ -54,3 +59,31 @@ jobs:
             git add live_run README.md && git commit -q --amend --no-edit
           done
           exit 1
+
+  Smoke:
+    # 12 minutes of real paper trading from a GitHub runner when the live code changes:
+    # proves the public feeds are reachable from here and that arms receive data.
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: live-smoke-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - name: Paper trade live for 12 minutes
+        run: python -m tyche.live.paper --minutes 12 --out results/smoke.jsonl
+      - name: Check data flowed
+        run: |
+          python -m tyche.live.report results/smoke.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import json
+          recs = [json.loads(l) for l in open("results/smoke.jsonl")]
+          markets = [r for r in recs if r["type"] == "market"]
+          print("markets", len(markets), "rows", [m["rows"] for m in markets], "skips", [r for r in recs if r["type"] == "skip"])
+          assert markets and all(m["rows"] >= 100 for m in markets), "no usable live data"
+          PY

@@ -63,6 +63,16 @@ def iter_markets(folder_id: str, date: str, count: int = 250):
             continue
         yield market["name"], text
 
+def iter_local_markets(root: Path, date: str, count: int = 288):
+    """Same as iter_markets, but from observations.csv files already synced under `root` (no credentials)."""
+    from datetime import datetime, timezone
+    midnight = int(datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    for i in range(count):
+        name = f"btc-updown-5m-{midnight + i * 300}"
+        path = Path(root) / date / name / "observations.csv"
+        if path.is_file():
+            yield name, path.read_text(encoding="utf-8")
+
 def sync(folder_id: str, destination: Path, date: str, count: int = 250) -> int:
     copied = 0
     for name, text in iter_markets(folder_id, date, count):

@@ -4,7 +4,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
-from ..data.drive_sync import iter_markets
+from ..data.drive_sync import iter_local_markets, iter_markets
 from ..data.historical import load_market_csv
 from .engine import backtest
 from .mixed import ARMS, _signal, fit, run_mixed
@@ -48,14 +48,18 @@ def evaluate(train, test, min_trades: int = 8) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--folder-id", required=True)
+    parser.add_argument("--folder-id")
+    parser.add_argument("--local", type=Path, help="read synced observations.csv files from this directory instead of Drive")
     parser.add_argument("--date", default="2026-11-04")
     parser.add_argument("--train", type=int, default=80)
     parser.add_argument("--test", type=int, default=40)
     parser.add_argument("--output", type=Path, default=Path("results/mixed.json"))
     args = parser.parse_args()
     rows_all = []
-    for i, (name, text) in enumerate(iter_markets(args.folder_id, args.date, 288), 1):
+    if not args.local and not args.folder_id:
+        parser.error("give --folder-id or --local")
+    markets = iter_local_markets(args.local, args.date, 288) if args.local else iter_markets(args.folder_id, args.date, 288)
+    for i, (name, text) in enumerate(markets, 1):
         rows_all.append(_load(text))
         print(f"loaded {i}/{args.train + args.test} {name}", flush=True)
         if i >= args.train + args.test:
