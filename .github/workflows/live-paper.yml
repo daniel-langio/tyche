@@ -1,7 +1,7 @@
 name: Live paper trading
 # Paper trading only: reads public Polymarket and BTC prices, places no orders, needs no secrets.
 # A job may run at most 6 hours, so a new one starts every 6 hours (4 per day) and commits its
-# trades to live_run/runs/ on the default branch, plus a refreshed live_run/SUMMARY.txt.
+# trades to live_run/runs/ on the default branch, refreshes live_run/stats.json and the README stats block.
 # Pushes made with GITHUB_TOKEN do not trigger other workflows, so these commits do not start CI.
 on:
   schedule:
@@ -42,15 +42,15 @@ jobs:
           set -e
           mkdir -p live_run/runs
           cp results/live/*.jsonl live_run/runs/
-          python -m tyche.live.report live_run/runs/*.jsonl > live_run/SUMMARY.txt
+          python -m tyche.live.readme
           git config user.name "tyche-live"
           git config user.email "tyche-live@users.noreply.github.com"
-          git add live_run
+          git add live_run README.md
           git commit -q -m "live paper results $STAMP" || exit 0
           for attempt in 1 2 3 4 5; do
             git push -q origin HEAD:${{ github.event.repository.default_branch }} && exit 0
             git pull -q --rebase -X ours origin ${{ github.event.repository.default_branch }}
-            python -m tyche.live.report live_run/runs/*.jsonl > live_run/SUMMARY.txt
-            git add live_run && git commit -q --amend --no-edit
+            python -m tyche.live.readme
+            git add live_run README.md && git commit -q --amend --no-edit
           done
           exit 1
