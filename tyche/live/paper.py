@@ -7,10 +7,12 @@ at $1 or $0 once Polymarket reports the outcome (BTC first-vs-last price is the 
 One share per trade, no fees, top-of-book only.
 
 Usage: python -m tyche.live.paper --minutes 350 --out results/live/run.jsonl
+       python -m tyche.live.paper --window-start next-midnight --out results/live/midnight.jsonl   (one market)
 """
 import argparse
 import json
 import time
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from ..backtests.run_day import STRATEGIES, arm_name, make_signal, sides
@@ -119,6 +121,43 @@ def settle_pending(pending: list, out: Path, force: bool = False) -> list:
             still.append(state)
     return still
 
+def next_utc_midnight(now: float) -> int:
+    """Unix time of the next 00:00 UTC strictly after `now` (a market window start: 300 divides 86400)."""
+    return int(now // 86400 + 1) * 86400
+
+def parse_window(text: str, now: float) -> int:
+    """'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset such as 2026-12-21T00:00:00+03:00."""
+    if text == "next-midnight":
+        return next_utc_midnight(now)
+    if text.isdigit():
+        window = int(text)
+    else:
+        window = int(datetime.fromisoformat(text).timestamp())
+    if window % WINDOW:
+        raise SystemExit(f"{text} is not on a 5-minute boundary")
+    return window
+
+def drain(pending: list, out: Path) -> None:
+    """Wait for Polymarket to publish outcomes (BTC proxy after the grace period), then close the books."""
+    deadline = time.time() + SETTLE_GRACE
+    while pending and time.time() < deadline:
+        time.sleep(10)
+        pending = settle_pending(pending, out)
+    settle_pending(pending, out, force=True)
+
+def run_one_window(window: int, out: Path, poll: float = 1.0) -> None:
+    """Paper trade exactly one market, the one opening at `window`, then settle it."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if time.time() > window + 5:
+        raise SystemExit(f"market {window} already open; refusing to join late")
+    write(out, {"type": "start", "ts": time.time(), "strategies": len(STRATEGIES), "arms": len(make_arms()), "minutes": 0})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        while time.time() < window:
+            time.sleep(min(2.0, max(0.0, window - time.time())))
+        state = run_market(window, out, pool, poll)
+        drain([state] if state else [], out)
+    write(out, {"type": "end", "ts": time.time()})
+
 def run(minutes: float, out: Path, poll: float = 1.0) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     end, pending = time.time() + minutes * 60, []
@@ -135,11 +174,7 @@ def run(minutes: float, out: Path, poll: float = 1.0) -> None:
             if state:
                 pending.append(state)
             pending = settle_pending(pending, out)
-        deadline = time.time() + SETTLE_GRACE
-        while pending and time.time() < deadline:
-            time.sleep(10)
-            pending = settle_pending(pending, out)
-        settle_pending(pending, out, force=True)
+        drain(pending, out)
     write(out, {"type": "end", "ts": time.time()})
 
 def main() -> None:
@@ -147,8 +182,14 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=350)
     parser.add_argument("--out", type=Path, default=Path("results/live/run.jsonl"))
     parser.add_argument("--poll", type=float, default=1.0)
+    parser.add_argument("--window-start", help="ONE market to trade: 'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset")
     args = parser.parse_args()
-    run(args.minutes, args.out, args.poll)
+    if args.window_start:
+        window = parse_window(args.window_start, time.time())
+        print(f"trading only the market opening at {window} ({time.strftime('%F %T', time.gmtime(window))} UTC)", flush=True)
+        run_one_window(window, args.out, args.poll)
+    else:
+        run(args.minutes, args.out, args.poll)
 
 if __name__ == "__main__":
     main()

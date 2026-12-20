@@ -76,3 +76,23 @@ def test_arm_set_covers_every_strategy_side():
     labels = [a.label for a in make_arms()]
     assert len(labels) == len(set(labels)) == sum(len(sides(n)) for n in STRATEGIES)
     assert observation(5, 100.0, 0.4, 0.5).market_probability == 0.45
+
+def test_next_utc_midnight_is_a_market_window_start():
+    from tyche.live.paper import WINDOW, next_utc_midnight
+    day = 1797811200  # 2026-12-21 00:00:00 UTC
+    assert next_utc_midnight(day - 1) == day
+    assert next_utc_midnight(day) == day + 86400  # strictly after
+    assert next_utc_midnight(day - 3600 * 5) == day and day % WINDOW == 0
+
+def test_parse_window_accepts_keyword_unix_and_offset_times():
+    from tyche.live.paper import parse_window
+    day = 1797811200  # 2026-12-21 00:00 UTC
+    assert parse_window("next-midnight", day - 10) == day
+    assert parse_window(str(day), 0) == day
+    assert parse_window("2026-12-21T00:00:00+00:00", 0) == day
+    assert parse_window("2026-12-21T03:00:00+03:00", 0) == day  # the same instant, written in UTC+3
+    try:
+        parse_window("2026-12-21T00:01:00+00:00", 0)
+        assert False, "must reject a time that is not a market open"
+    except SystemExit:
+        pass
