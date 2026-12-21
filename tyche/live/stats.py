@@ -13,7 +13,7 @@ WINDOW_SECONDS = 300
 TARGET_HZ = 1.0
 
 def read_run(path: Path) -> dict:
-    run = {"file": path.name, "start": None, "end": None, "markets": {}, "trades": []}
+    run = {"file": path.name, "start": None, "end": None, "markets": {}, "trades": [], "misses": []}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
@@ -27,6 +27,8 @@ def read_run(path: Path) -> dict:
             run["markets"][record["market"]] = record
         elif kind == "trade":
             run["trades"].append(record)
+        elif kind == "miss":
+            run["misses"].append(record)
     return run
 
 def arm_stats(runs: list[dict]) -> dict:
@@ -37,6 +39,10 @@ def arm_stats(runs: list[dict]) -> dict:
             cell = per_market[t["arm"]][t["market"]]
             cell["pnl"] += t["pnl"]; cell["mtm"] += t["pnl_mtm"]; cell["trades"] += 1
             cell["paid"] += t["entry"]; cell["proxy"] += bool(t["proxy_outcome"]); cell["window"] = t["window"]
+    missed = defaultdict(int)
+    for run in runs:
+        for miss in run.get("misses", []):
+            missed[miss["arm"]] += 1
     out = {}
     for arm, markets in per_market.items():
         ordered = sorted(markets.values(), key=lambda c: c["window"])
@@ -49,7 +55,8 @@ def arm_stats(runs: list[dict]) -> dict:
                     "wins": sum(c["pnl"] > 0 for c in ordered), "pnl": round(pnl, 4),
                     "pnl_mtm": round(sum(c["mtm"] for c in ordered), 4),
                     "pnl_per_trade": round(pnl / trades, 4), "avg_price_paid": round(sum(c["paid"] for c in ordered) / trades, 4),
-                    "max_drawdown": round(drawdown, 4), "proxy_settled_trades": sum(c["proxy"] for c in ordered)}
+                    "max_drawdown": round(drawdown, 4), "proxy_settled_trades": sum(c["proxy"] for c in ordered),
+                    "missed_fills": missed[arm]}
     return out
 
 def scope(runs: list[dict]) -> dict:

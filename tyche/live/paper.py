@@ -55,25 +55,72 @@ def latency_line(latency: dict) -> str:
         latency["arms_median_ms"], latency["interval_median_s"], latency["interval_p95_s"], latency["samples"],
         latency["failed_requests"], latency["requests"])
 
+class FillModel:
+    """How an order would really fill. `realistic=False` is the backtest engine's ideal fill (next quote,
+    top of book, any size), kept so every arm can be checked against the engine.
+
+    Realistic rules:
+      latency_s      an order cannot fill sooner than this after the signal (wait for a later sample);
+      close_buffer_s no order fills in the last seconds of the market;
+      shares         order size (Polymarket minimum is 5); the fill price is the average price of walking the
+                     book for that many shares, and an order the book cannot absorb is not filled;
+      max_slippage   a buy is missed if its average price is more than this above the signal price (a limit);
+      retry_s        a missed buy is retried on later samples this long, then abandoned. A sell is retried
+                     until the market closes, because there may be no bids at all.
+    """
+
+    def __init__(self, shares: float = 5.0, latency_s: float = 0.3, max_slippage: float = 0.02,
+                 close_buffer_s: float = 2.0, retry_s: float = 5.0, realistic: bool = True) -> None:
+        self.shares, self.latency_ms = shares, latency_s * 1000
+        self.max_slippage, self.close_buffer_ms, self.retry_ms, self.realistic = max_slippage, close_buffer_s * 1000, retry_s * 1000, realistic
+
+IDEAL = FillModel(realistic=False)
+MODEL = FillModel()  # configured from the command line
+
+def walk(levels: list, shares: float) -> float | None:
+    """Average price of buying/selling `shares` through levels (best first), or None if the book is too thin."""
+    taken = cost = 0.0
+    for price, size in levels:
+        take = min(size, shares - taken)
+        taken, cost = taken + take, cost + take * price
+        if taken >= shares - 1e-9:
+            return cost / shares
+    return None
+
+def token_levels(side: str, bids: list, asks: list) -> tuple[list, list]:
+    """(levels to buy through, levels to sell through) in the traded token's own prices.
+    NO is mirrored from the YES book: NO asks are 1 - YES bids and NO bids are 1 - YES asks."""
+    if side == "yes":
+        return asks, bids
+    return [(1 - p, z) for p, z in bids], [(1 - p, z) for p, z in asks]
+
 class LiveArm:
     """One strategy on one side for one market. Mirrors engine.backtest, one row at a time."""
 
-    def __init__(self, name: str, side: str) -> None:
+    def __init__(self, name: str, side: str, model: FillModel | None = None) -> None:
         self.name, self.side, self.label = name, side, arm_name(name, side)
+        self.model = model or MODEL
         self.signal, self.rows, self.pending = make_signal(name), [], 0
         self.entry: float | None = None
         self.entry_ms: int | None = None
         self.trades: list[dict] = []
+        self.misses: list[dict] = []
+        self.buy_signal: tuple | None = None   # (ms, price at signal) while a buy order is waiting to fill
+        self.sell_signal: int | None = None    # ms of the exit signal while a sell order is waiting
+        self.gave_up = False                    # a buy that could not be filled in time ends this arm's entry
         self.error: str | None = None  # a failing strategy is switched off for this market, it never stops the run
 
     def _prices(self, row: Observation) -> tuple[float, float]:
         return (row.ask, row.bid) if self.side == "yes" else (1 - row.bid, 1 - row.ask)
 
-    def on_row(self, row: Observation) -> None:
+    def on_row(self, row: Observation, book: tuple | None = None, window_end_ms: int | None = None) -> None:
         if self.error:
             return
         try:
-            self._on_row(row)
+            if self.model.realistic:
+                self._on_row_realistic(row, book, window_end_ms)
+            else:
+                self._on_row(row)
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
 
@@ -90,17 +137,57 @@ class LiveArm:
         if self.pending not in (-1, 0, 1):
             raise ValueError("Signal must be -1, 0 or 1")
 
+    def _miss(self, kind: str, reason: str, ms: int, price: float) -> None:
+        self.misses.append({"kind": kind, "reason": reason, "ms": ms, "signal_price": round(price, 4)})
+
+    def _on_row_realistic(self, row: Observation, book: tuple | None, window_end_ms: int | None) -> None:
+        m, ts = self.model, row.timestamp_ms
+        buy, sell = self._prices(row)
+        buy_levels, sell_levels = token_levels(self.side, *book) if book else ([(buy, 1e9)], [(sell, 1e9)])
+        closing = window_end_ms is not None and ts >= window_end_ms - m.close_buffer_ms
+        if self.entry is None and self.buy_signal and not self.gave_up:
+            signal_ms, signal_price = self.buy_signal
+            if ts - signal_ms >= m.latency_ms:
+                price = None if closing else walk(buy_levels, m.shares)
+                if price is not None and price <= signal_price + m.max_slippage:
+                    self.entry, self.entry_ms, self.buy_signal = price, ts, None
+                    self.entry_signal = {"signal_price": round(signal_price, 4), "latency_ms": ts - signal_ms}
+                elif closing or ts - signal_ms > m.retry_ms:
+                    reason = "market closing" if closing else ("book too thin for the order" if price is None else "price moved away")
+                    self._miss("buy", reason, ts, signal_price)
+                    self.buy_signal, self.gave_up = None, True
+        if self.entry is not None and self.sell_signal is not None and not closing:
+            if ts - self.sell_signal >= m.latency_ms:
+                price = walk(sell_levels, m.shares)
+                if price is not None:  # no bids or too thin: the sell stays open and is retried
+                    self.trades.append({"entry": self.entry, "exit": price, "exit_kind": "signal", "pnl": price - self.entry,
+                                        "pnl_mtm": price - self.entry, "entry_ms": self.entry_ms, "exit_ms": ts,
+                                        **self.entry_signal, "sell_latency_ms": ts - self.sell_signal})
+                    self.entry, self.sell_signal = None, None
+        self.rows.append(row)
+        desired = self.signal(self.rows)
+        if desired not in (-1, 0, 1):
+            raise ValueError("Signal must be -1, 0 or 1")
+        if desired == 1 and self.entry is None and not self.gave_up and self.buy_signal is None:
+            self.buy_signal = (ts, buy)
+        elif desired != 1 and self.buy_signal is not None:
+            self.buy_signal = None  # the strategy changed its mind before the order filled
+        if desired == -1 and self.entry is not None and self.sell_signal is None:
+            self.sell_signal = ts
+        self.pending = desired
+
     def settle(self, up: bool) -> None:
         if self.entry is None or not self.rows:
             return
         payout = 1.0 if up == (self.side == "yes") else 0.0
         mtm = self._prices(self.rows[-1])[1]
         self.trades.append({"entry": self.entry, "exit": payout, "exit_kind": "settle", "pnl": payout - self.entry,
-                            "pnl_mtm": mtm - self.entry, "entry_ms": self.entry_ms, "exit_ms": self.rows[-1].timestamp_ms})
+                            "pnl_mtm": mtm - self.entry, "entry_ms": self.entry_ms, "exit_ms": self.rows[-1].timestamp_ms,
+                            **getattr(self, "entry_signal", {})})
         self.entry = None
 
-def make_arms() -> list[LiveArm]:
-    return [LiveArm(name, side) for name in STRATEGIES for side in sides(name)]
+def make_arms(model: FillModel | None = None) -> list[LiveArm]:
+    return [LiveArm(name, side, model) for name in STRATEGIES for side in sides(name)]
 
 def observation(ms: int, btc: float, bid: float, ask: float) -> Observation:
     return Observation(timestamp_ms=ms, btc_price=btc, market_probability=(bid + ask) / 2, bid=bid, ask=ask)
@@ -121,15 +208,17 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
         except Exception as exc:
             write(out, {"type": "skip", "window": window_start, "reason": f"lookup failed: {exc}"})
             return None
-    arms, first_btc, last_btc, rows, last_ms = make_arms(), None, None, 0, 0
+    arms, first_btc, last_btc, rows, last_ms = make_arms(MODEL), None, None, 0, 0
     book_s, btc_s, arms_s, gaps, failures, attempts, last_t = [], [], [], [], 0, 0, None
     joined_at = max(0.0, time.time() - window_start)
     print(f"market {info['slug']}: sampling, joined {joined_at:.1f}s after the open", flush=True)
     while time.time() < window_start + WINDOW:
         tick = time.time()
-        quotes_f = pool.submit(timed, feed.up_quotes, info["up_token"])
+        book_f = pool.submit(timed, feed.up_book, info["up_token"])
         btc_f = pool.submit(timed, feed.btc_price)
-        (quotes, dq), (btc, db) = quotes_f.result(), btc_f.result()
+        (raw_book, dq), (btc, db) = book_f.result(), btc_f.result()
+        quotes = feed.best_quotes(raw_book) if raw_book else None
+        levels = feed.book_levels(raw_book) if quotes else None
         attempts += 2
         book_s.append(dq); btc_s.append(db)
         failures += (quotes is None) + (btc is None)
@@ -145,7 +234,7 @@ def run_market(window_start: int, out: Path, pool: ThreadPoolExecutor, poll: flo
             last_btc, last_ms, rows = btc, ms, rows + 1
             begin = time.perf_counter()
             for arm in arms:
-                arm.on_row(row)
+                arm.on_row(row, levels, (window_start + WINDOW) * 1000)
             arms_s.append(time.perf_counter() - begin)
             if last_t is not None:
                 gaps.append(tick - last_t)
@@ -177,6 +266,8 @@ def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
     for arm in state["arms"]:
         if arm.error:
             write(out, {"type": "arm_error", "arm": arm.label, "market": state["slug"], "error": arm.error})
+        for miss in arm.misses:
+            write(out, {"type": "miss", "arm": arm.label, "market": state["slug"], "window": state["window"], **miss})
         arm.settle(up)
         for trade in arm.trades:
             write(out, {"type": "trade", "arm": arm.label, "strategy": arm.name, "side": arm.side,
@@ -190,7 +281,8 @@ def finish(state: dict, up: bool, proxy: bool, out: Path) -> None:
     write(out, {"type": "market", "market": state["slug"], "window": state["window"], "rows": state["rows"],
                 "up": up, "proxy_outcome": proxy, "first_btc": state["first_btc"], "last_btc": state["last_btc"],
                 "latency": state.get("latency"), "joined_at_s": state.get("joined_at_s"),
-                "pnl_total": total, "pnl_by_arm": pnl_by_arm, "trades": trades})
+                "pnl_total": total, "pnl_by_arm": pnl_by_arm, "trades": trades,
+                "missed_fills": sum(len(a.misses) for a in state["arms"])})
     print(settlement_line(state["slug"], up, proxy, pnl_by_arm, trades, SESSION["total"]), flush=True)
 
 def settle_pending(pending: list, out: Path, force: bool = False) -> list:
@@ -326,11 +418,17 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=350)
     parser.add_argument("--out", type=Path, default=Path("results/live/run.jsonl"))
     parser.add_argument("--poll", type=float, default=1.0)
+    parser.add_argument("--shares", type=float, default=5.0, help="order size; the fill price walks the real book for this many shares")
+    parser.add_argument("--order-latency", type=float, default=0.3, help="seconds between a signal and the earliest possible fill")
+    parser.add_argument("--max-slippage", type=float, default=0.02, help="a buy is missed if it would cost more than the signal price plus this")
+    parser.add_argument("--ideal-fills", action="store_true", help="backtest-engine fills (next quote, any size, no close cutoff); for comparison only")
     parser.add_argument("--settle-wait", type=float, default=900, help="seconds to wait for Polymarket to publish an outcome before using the BTC proxy")
     parser.add_argument("--late", choices=["next", "fail", "join"], default="next", help="with --window-start: if the market is already open or opens too soon, trade the next one, fail, or join the open one now")
     parser.add_argument("--window-start", help="ONE market to trade: 'next-midnight' (00:00 UTC), a unix time, or an ISO time with offset")
     args = parser.parse_args()
     globals()["SETTLE_GRACE"] = args.settle_wait
+    globals()["MODEL"] = IDEAL if args.ideal_fills else FillModel(args.shares, args.order_latency, args.max_slippage)
+    print(("ideal fills" if args.ideal_fills else f"realistic fills: {args.shares:g} shares, {args.order_latency}s latency, max slippage {args.max_slippage}"), flush=True)
     if args.window_start:
         window = parse_window(args.window_start, time.time())
         print(f"trading only the market opening at {window} ({time.strftime('%F %T', time.gmtime(window))} UTC)", flush=True)
