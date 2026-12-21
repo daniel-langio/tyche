@@ -15,12 +15,12 @@ def _when(ts) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if ts else "n/a"
 
 def table(scope: dict) -> list[str]:
-    lines = ["| arm | markets played | trades | win rate | PnL | PnL (mark-to-market) | PnL / trade | max drawdown |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = ["| arm | markets played | trades | win rate | PnL | PnL (mark-to-market) | PnL / trade | max drawdown | missed fills |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for arm, a in sorted(scope["arms"].items(), key=lambda kv: -kv[1]["pnl"]):
         lines.append(f"| `{arm}` | {a['markets_played']} | {a['trades']} | {a['wins']}/{a['markets_played']} "
                      f"({100 * a['wins'] / a['markets_played']:.0f}%) | {a['pnl']:+.2f} | {a['pnl_mtm']:+.2f} | "
-                     f"{a['pnl_per_trade']:+.3f} | {a['max_drawdown']:.2f} |")
+                     f"{a['pnl_per_trade']:+.3f} | {a['max_drawdown']:.2f} | {a.get('missed_fills', 0)} |")
     return lines
 
 def render(stats: dict) -> str:
@@ -30,7 +30,7 @@ def render(stats: dict) -> str:
     freq = stats["data_frequency"]
     out = [START, "",
            f"**{allt['runs']} runs, {allt['markets_observed']} markets observed** "
-           f"({_when(allt['from'])} to {_when(allt['to'])}). Paper trading: one share per trade, no fees, fills at the next quote.", "",
+           f"({_when(allt['from'])} to {_when(allt['to'])}). Paper trading with realistic fills: orders walk the real book, wait out a latency, can miss on price moves or thin books, and cannot fill as a market closes. PnL is per share, no fees.", "",
            f"- **Data frequency:** target {freq['target_hz']:g} sample per second (one Polymarket order-book snapshot "
            f"and one BTC price per sample); measured {allt['measured_hz']:g} samples per second "
            f"({allt['samples_per_market']:g} samples per 5-minute market).",

@@ -31,6 +31,15 @@ def best_quotes(book: dict) -> tuple[float, float] | None:
     bid, ask = (max(bids) if bids else 0.0), (min(asks) if asks else 1.0)
     return (bid, ask) if 0 <= bid <= ask <= 1 else None
 
+def book_levels(book: dict) -> tuple[list, list]:
+    """(bids best-first, asks best-first) as lists of (price, size)."""
+    bids = sorted(((float(l["price"]), float(l["size"])) for l in book.get("bids", [])), reverse=True)
+    asks = sorted((float(l["price"]), float(l["size"])) for l in book.get("asks", []))
+    return bids, asks
+
+def up_book(token_id: str) -> dict:
+    return get_json(f"{BOOK}?token_id={token_id}")
+
 def market_info(window_start: int) -> dict:
     """Gamma record of the btc-updown-5m market that opens at `window_start` (unix seconds)."""
     markets = get_json(f"{GAMMA}?slug=btc-updown-5m-{window_start}")

@@ -4,7 +4,7 @@ from tyche.backtests.engine import backtest
 from tyche.backtests.run_day import STRATEGIES, make_signal, sides
 from tyche.data.observations import Observation
 from tyche.live import feed
-from tyche.live.paper import LiveArm, make_arms, observation
+from tyche.live.paper import IDEAL, FillModel, LiveArm, make_arms, observation, token_levels, walk
 from tyche.live.report import render, summarize
 
 def synthetic_market(seed: int, seconds: int = 300):
@@ -25,7 +25,7 @@ def test_live_arms_match_the_backtest_engine_exactly():
         up = rows[-1].btc_price >= rows[0].btc_price
         for name in STRATEGIES:
             for side in sides(name):
-                arm = LiveArm(name, side)
+                arm = LiveArm(name, side, IDEAL)
                 for row in rows:
                     arm.on_row(row)
                 arm.settle(up)
@@ -171,3 +171,60 @@ def test_settlement_line_and_market_pnl(tmp_path):
     market = [json.loads(x) for x in out.read_text().splitlines() if '"type":"market"' in x][0]
     assert market["pnl_total"] == 0.9 and market["pnl_by_arm"] == {"fair_value": 0.6, "momentum": 0.3} and market["trades"] == 2
     assert "no arm traded" in paper.settlement_line("m", False, True, {}, 0, -0.5) and "-$0.50" in paper.settlement_line("m", False, True, {}, 0, -0.5)
+
+
+# --- realistic fills ---------------------------------------------------------
+def quote_row(ts_ms, bid, ask):
+    return Observation(ts_ms, 100.0, (bid + ask) / 2, bid, ask)
+
+def arm_with(signal, model, side="yes"):
+    arm = LiveArm("momentum", side, model)
+    arm.signal = signal
+    return arm
+
+def test_walk_averages_the_levels_and_refuses_a_thin_book():
+    assert abs(walk([(0.50, 2), (0.52, 10)], 5) - (2 * 0.50 + 3 * 0.52) / 5) < 1e-12
+    assert walk([(0.50, 2)], 5) is None and walk([], 5) is None
+
+def test_no_token_levels_are_mirrored_from_the_yes_book():
+    bids, asks = [(0.40, 7), (0.30, 9)], [(0.45, 3), (0.60, 4)]
+    buy_no, sell_no = token_levels("no", bids, asks)
+    assert [round(p, 2) for p, _ in buy_no] == [0.60, 0.70] and [z for _, z in buy_no] == [7, 9]  # NO asks, best first
+    assert [round(p, 2) for p, _ in sell_no] == [0.55, 0.40]  # NO bids, best first
+
+def test_buy_waits_for_latency_and_pays_the_walked_price():
+    arm = arm_with(lambda rows: 1, FillModel(shares=5, latency_s=0.5, max_slippage=0.05))
+    book = ([(0.49, 100)], [(0.50, 2), (0.52, 10)])
+    arm.on_row(quote_row(1000, 0.49, 0.50), book, 10**9)   # signal here
+    arm.on_row(quote_row(1200, 0.49, 0.50), book, 10**9)   # only 200 ms later: too early to fill
+    assert arm.entry is None
+    arm.on_row(quote_row(1600, 0.49, 0.50), book, 10**9)   # 600 ms: filled, average of the two levels
+    assert abs(arm.entry - 0.512) < 1e-9 and arm.entry_signal["latency_ms"] == 600
+
+def test_a_price_that_ran_away_or_a_thin_book_is_a_missed_fill():
+    model = FillModel(shares=5, latency_s=0.3, max_slippage=0.02, retry_s=3)
+    thin = arm_with(lambda rows: 1, model)
+    for t in range(0, 6000, 1000):
+        thin.on_row(quote_row(t, 0.49, 0.50), ([(0.49, 50)], [(0.50, 2)]), 10**9)
+    assert thin.entry is None and thin.gave_up and thin.misses[0]["reason"] == "book too thin for the order"
+    drift = arm_with(lambda rows: 1, model)
+    drift.on_row(quote_row(0, 0.49, 0.50), ([(0.49, 50)], [(0.50, 50)]), 10**9)   # signal at 0.50
+    for t in range(1000, 6000, 1000):
+        drift.on_row(quote_row(t, 0.59, 0.60), ([(0.59, 50)], [(0.60, 50)]), 10**9)  # now 0.60: 10 cents worse
+    assert drift.entry is None and drift.gave_up and drift.misses[0]["reason"] == "price moved away"
+
+def test_no_fill_as_the_market_closes():
+    end = 300_000
+    arm = arm_with(lambda rows: 1, FillModel(latency_s=0.3, close_buffer_s=2.0))
+    arm.on_row(quote_row(end - 1500, 0.49, 0.50), ([(0.49, 50)], [(0.50, 50)]), end)   # signal 1.5 s before the close
+    arm.on_row(quote_row(end - 500, 0.49, 0.50), ([(0.49, 50)], [(0.50, 50)]), end)    # next sample is inside the buffer
+    assert arm.entry is None and arm.gave_up and arm.misses[0]["reason"] == "market closing"
+
+def test_a_sell_with_no_bids_is_retried_until_bids_appear():
+    arm = arm_with(lambda rows: -1, FillModel(shares=5, latency_s=0.3))
+    arm.entry, arm.entry_ms, arm.entry_signal = 0.50, 0, {"signal_price": 0.50, "latency_ms": 400}
+    arm.on_row(quote_row(1000, 0.0, 0.01), ([], [(0.01, 50)]), 10**9)      # exit signal; the book has no bids
+    arm.on_row(quote_row(2000, 0.0, 0.01), ([], [(0.01, 50)]), 10**9)
+    assert arm.entry == 0.50 and not arm.trades                              # still holding
+    arm.on_row(quote_row(3000, 0.04, 0.05), ([(0.04, 10)], [(0.05, 50)]), 10**9)
+    assert arm.entry is None and abs(arm.trades[0]["exit"] - 0.04) < 1e-12 and abs(arm.trades[0]["pnl"] + 0.46) < 1e-12
