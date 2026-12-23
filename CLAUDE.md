@@ -4,7 +4,7 @@ Research-only backtester and live paper trader for Polymarket "Bitcoin Up or Dow
 Full rules and background: [doc/ai_helper/](doc/ai_helper/README.md). Read it before changing strategies, the engine, CI or `live_run/`.
 
 ## Must-follow rules
-- **Paper trading only.** Never add code that places orders, signs transactions or reads wallet or trading keys. The live runner reads public prices only.
+- **Paper trading only, except `tyche/live/trade.py`.** That one file may place real orders (dry-run unless `--live`, keys from env vars only). Everywhere else never add code that places orders, signs transactions or reads wallet or trading keys; the live paper runner reads public prices only. Never run `trade.py --live` or handle real credentials without the user explicitly asking in that turn.
 - **No look-ahead.** A signal may use only rows up to the decision tick. Post-entry information is for explaining results, never for rules.
 - **No fabricated data.** Never interpolate, forward-fill quotes or invent prices. Missing data is reported as missing.
 - **The repo is public.** Never commit secrets, keys, credentials, Drive IDs, raw market data or personal data. Secrets live in GitHub secrets only.
