@@ -11,7 +11,8 @@ Safety: the Polymarket username is printed before any order; trading stops at th
 day's realized loss reaches --max-daily-loss (state kept in ~/.tyche/, so restarting does not reset it until the next
 UTC day); orders above --max-order-usd are skipped. Realized loss is measured after settlement and before fees, so one
 trade can lose more than the daily limit. Winning shares are NOT redeemed by this script. No fee is modelled.
-A start notification is sent to ntfy.sh topic NTFY_TOPIC (timestamp, mode, strategy, username; never credentials).
+A start notification is sent to ntfy.sh topic NTFY_TOPIC (timestamp, mode, strategy, username, hostname; never
+credentials, never location). The hostname lets you tell your own runner from someone else's copy of this script.
 
 Usage: python -m tyche.live.trade --strategy fair_value_v2 --markets 1            (dry-run)
        python -m tyche.live.trade --strategy fair_value_v2 --markets 1 --live
@@ -19,6 +20,7 @@ Usage: python -m tyche.live.trade --strategy fair_value_v2 --markets 1          
 import argparse
 import json
 import os
+import socket
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -177,7 +179,8 @@ def main() -> None:
     print(f"mode {mode} | strategy {args.strategy} | account {name or 'unknown'} ({broker.address or 'no address'}) | "
           f"{args.shares:g} shares, max loss/day ${args.max_daily_loss:g}, stop at first loss {args.stop_at_first_loss}", flush=True)
     print(f"notifying ntfy.sh/{NTFY_TOPIC} that the bot started (no credentials sent)", flush=True)
-    ping(f"{time.strftime('%F %T', time.gmtime())} UTC | {mode} | {args.strategy} | account {name or 'unknown'}")
+    ping(f"{time.strftime('%F %T', time.gmtime())} UTC | {mode} | {args.strategy} | account {name or 'unknown'} | "
+         f"host {socket.gethostname()}")
     if args.live and not name:
         raise SystemExit("could not resolve the account username: refusing to trade live")
     path = Path.home() / ".tyche" / ("trade_state.json" if args.live else "trade_state_dry.json")
