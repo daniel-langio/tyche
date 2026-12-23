@@ -155,7 +155,15 @@ def trade_market(window: int, args, broker: Broker) -> float | None:
             print(f"  settled {'Up' if up else 'Down'} | pnl {pnl:+.2f} (winning shares still need redeeming)", flush=True)
             return pnl
         time.sleep(10)
-    raise RuntimeError(f"outcome of {info['slug']} still unknown after {SETTLE_WAIT_S}s")
+    if rows:  # Polymarket never published an outcome in time: fall back to the BTC proxy, like the paper runner
+        up = rows[-1].btc_price >= rows[0].btc_price
+        pnl = (shares if up else 0.0) - cost
+        print(f"  settled {'Up' if up else 'Down'} (BTC proxy, no outcome from Polymarket after {SETTLE_WAIT_S}s) | "
+              f"pnl {pnl:+.2f} (winning shares still need redeeming)", flush=True)
+        return pnl
+    print(f"  outcome of {info['slug']} unknown after {SETTLE_WAIT_S}s and no BTC data to fall back on; "
+          f"not counted, redeem/check this market manually", flush=True)
+    return None
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
