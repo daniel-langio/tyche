@@ -48,7 +48,7 @@ def market_info(window_start: int) -> dict:
     market = markets[0]
     outcomes = json.loads(market["outcomes"])
     tokens = json.loads(market["clobTokenIds"])
-    return {"slug": market["slug"], "up_token": tokens[outcomes.index("Up")]}
+    return {"slug": market["slug"], "up_token": tokens[outcomes.index("Up")], "down_token": tokens[outcomes.index("Down")]}
 
 def resolved_up(window_start: int) -> bool | None:
     """True/False once Polymarket has resolved the market, None while it has not."""

@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "Polymarket BTC 5m auto-next",
+  "version": "1.0",
+  "description": "On a btc-updown-5m market page, jumps to the current live market every 5 minutes.",
+  "browser_specific_settings": {"gecko": {"id": "btc5m-auto-next@tyche.local"}},
+  "content_scripts": [{"matches": ["*://polymarket.com/*"], "js": ["content.js"]}]
+}
