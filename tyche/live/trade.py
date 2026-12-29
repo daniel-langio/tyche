@@ -6,10 +6,10 @@ Credentials come from environment variables only (never printed, never stored):
   POLYMARKET_FUNDER           the account's wallet address that holds the funds (the SDK resolves its wallet type)
 Needs: pip install polymarket-client   (official SDK, Python >= 3.11; imported only with --live)
 
-Safety: the Polymarket username is printed before any order; trading stops at the first realized loss and when the
-day's realized loss reaches --max-daily-loss (state kept in ~/.tyche/, so restarting does not reset it until the next
-UTC day); orders above --max-order-usd are skipped. Realized loss is measured after settlement and before fees, so one
-trade can lose more than the daily limit. Winning shares are NOT redeemed by this script. No fee is modelled.
+Safety: the Polymarket username is printed before any order; trading stops when the strategy's total realized PnL
+(cumulative since its state file in ~/.tyche/ was created, never reset by a new day or a restart) falls to --max-total-loss
+below zero, and optionally at the first loss; orders above --max-order-usd are skipped. Realized loss is measured after
+settlement and before fees, so one trade can lose more than the limit. Winning shares are NOT redeemed by this script. No fee is modelled.
 A start notification is sent to ntfy.sh topic NTFY_TOPIC (timestamp, mode, strategy, username, hostname; never
 credentials, never location). The hostname lets you tell your own runner from someone else's copy of this script.
 
@@ -70,21 +70,27 @@ def take_profit_hit(bid: float, shares: float, cost: float, pct: float) -> bool:
     """True when the held token's bid is at least `pct` (0.2 = +20%) above the average entry price."""
     return bool(pct and shares and bid >= cost / shares * (1 + pct))
 
+def entry_price(p: dict) -> float:
+    """Average entry price of a positions-API row; falls back to cost / size when avg_price is 0. 0 = unknown."""
+    if p.get("avg_price"):
+        return p["avg_price"]
+    return p["entry_cost_usdc"] / p["total_size"] if p.get("total_size") else 0.0
+
 def final_pnl(shares: float, cost: float, sold: tuple[float, float], won: bool) -> float:
     """PnL of a settled position when part of it was sold by hand: `sold` = (shares, usd) of SELL trades since entry."""
     sold_shares, proceeds = sold
     return (max(0.0, shares - sold_shares) if won else 0.0) + proceeds - cost
 
-def load_day(path: Path) -> dict:
-    today = time.strftime("%F", time.gmtime())
+def load_total(path: Path) -> dict:
+    """Cumulative state of a strategy: {"pnl": total realized PnL, "stopped": bool}. Delete the file to reset."""
     try:
         state = json.loads(path.read_text())
     except Exception:
         state = {}
-    return state if state.get("day") == today else {"day": today, "pnl": 0.0, "stopped": False}
+    return {"pnl": state.get("pnl", 0.0), "stopped": state.get("stopped", False)}
 
 def after_trade(state: dict, pnl: float, limit: float, first_loss: bool) -> dict:
-    """Day state after a realized trade; `stopped` once a loss ends the day (first loss, or the daily limit)."""
+    """State after a realized trade; `stopped` once total PnL reaches -limit (or on the first loss, if asked)."""
     state = {**state, "pnl": round(state["pnl"] + pnl, 4)}
     if (first_loss and pnl < 0) or state["pnl"] <= -limit:
         state["stopped"] = True
@@ -119,11 +125,22 @@ class Broker:
             print(f"  could not read manual sells: {type(exc).__name__}: {exc}", flush=True)
         return shares, usd
 
-    def cash(self) -> float | None:
-        """Free collateral (pUSD) in USD, None in dry-run. Open positions are not cash."""
+    def portfolio(self) -> tuple[float, float] | None:
+        """(portfolio value, free cash) in USD, None in dry-run. Portfolio = free pUSD + current value of every position
+        (open ones at their price, redeemable winners at 1, losers at 0)."""
         if not self.live:
             return None
-        return self.client.get_balance_allowance(asset_type="COLLATERAL").balance / 1e6  # base units, 6 decimals
+        cash = self.client.get_balance_allowance(asset_type="COLLATERAL").balance / 1e6  # base units, 6 decimals
+        return cash + sum(p["current_value"] for p in feed.get_json(POSITIONS + self.address)["data"]), cash
+
+    def token_won(self, token: str) -> bool | None:
+        """True/False once the account's own position in `token` is redeemable at price 1/0 (the market's verdict), else None."""
+        if not self.live:
+            return None
+        for p in feed.get_json(POSITIONS + self.address)["data"]:
+            if p["token_id"] == token and p["redeemable"] and not 0.01 < p["current_price"] < 0.99:
+                return p["current_price"] >= 0.99
+        return None
 
     def order(self, token: str, side: str, price: float, size: float) -> tuple[float, float] | None:
         """`size` is USD to spend for a buy and shares for a sell; `price` is the worst acceptable price."""
@@ -202,11 +219,12 @@ def trade_market(window: int, args, broker: Broker) -> float | None:
     while time.time() < deadline:
         try:
             up = feed.resolved_up(window)
+            won = up == (args.side == "yes") if up is not None else broker.token_won(token)  # no outcome from the market API: read it off our own position
         except Exception:
-            up = None
-        if up is not None:
-            pnl = settled_pnl(broker, token, shares, cost, entry_ts, up == (args.side == "yes"))
-            say(args, f"  settled {'Up' if up else 'Down'} | pnl {pnl:+.2f} (winning shares still need redeeming)", flush=True)
+            up = won = None
+        if won is not None:
+            pnl = settled_pnl(broker, token, shares, cost, entry_ts, won)
+            say(args, f"  settled, {label} {'won' if won else 'lost'} | pnl {pnl:+.2f} (winning shares still need redeeming)", flush=True)
             return pnl
         time.sleep(10)
     if rows:  # Polymarket never published an outcome in time: fall back to the BTC proxy, like the paper runner
@@ -229,30 +247,31 @@ def watch(args, broker: Broker) -> None:
     while True:
         try:
             polls += 1
-            cash = broker.cash() if args.stop_cash and polls % 10 == 1 else None
-            if cash is not None and cash <= args.stop_cash:
-                say(args, f"  cash ${cash:.2f} <= ${args.stop_cash:.2f}: stopping every bot, this watcher included", flush=True)
+            value = broker.portfolio() if args.stop_portfolio and polls % 10 == 1 else None
+            if value is not None and value[0] <= args.stop_portfolio:
+                say(args, f"  portfolio ${value[0]:.2f} (cash ${value[1]:.2f}) <= ${args.stop_portfolio:.2f}: stopping every bot, this watcher included", flush=True)
                 subprocess.run(["pkill", "-f", "tyche.live.trade"])  # kills this process too
             for p in feed.get_json(POSITIONS + broker.address)["data"]:
                 token, shares = p["token_id"], p["current_size"]
                 if p["redeemable"] or shares <= 0 or token in done:
                     continue
-                quotes = feed.up_quotes(token)
-                if not quotes:
+                entry = entry_price(p)
+                quotes = feed.up_quotes(token) if entry else None
+                if not quotes:  # no entry price yet (fresh fill) or no book: look again next poll
                     continue
-                stop = bool(args.watch_loss and quotes[0] <= p["avg_price"] * (1 - args.watch_loss))
+                stop = bool(args.watch_loss and quotes[0] <= entry * (1 - args.watch_loss))
                 if not stop:
                     if token not in last:
-                        if not take_profit_hit(quotes[0], shares, p["avg_price"] * shares, args.watch_profit):
+                        if not take_profit_hit(quotes[0], shares, entry * shares, args.watch_profit):
                             continue
-                        say(args, f"  watching {p['outcome']} of {p['slug']}: bid {quotes[0]:.3f} is +{args.watch_profit:.0%} over entry {p['avg_price']:.3f}, holding while it rises", flush=True)
+                        say(args, f"  watching {p['outcome']} of {p['slug']}: bid {quotes[0]:.3f} is +{args.watch_profit:.0%} over entry {entry:.3f}, holding while it rises", flush=True)
                     prev, last[token] = last.get(token, 0.0), quotes[0]
                     if quotes[0] > prev:
                         continue
                 fill = broker.order(token, "sell", max(0.01, round(quotes[0] - args.max_slippage, 2)), shares)
                 if fill:
                     done.add(token)
-                    say(args, f"  SOLD {fill[0]:.5f} {p['outcome']} of {p['slug']} for ${fill[1]:.2f} ({fill[1] / fill[0]:.3f} each, entry {p['avg_price']:.3f}) | {'stop loss' if stop else 'trailing watcher, bid stopped rising'}", flush=True)
+                    say(args, f"  SOLD {fill[0]:.5f} {p['outcome']} of {p['slug']} for ${fill[1]:.2f} ({fill[1] / fill[0]:.3f} each, entry {entry:.3f}) | {'stop loss' if stop else 'trailing watcher, bid stopped rising'}", flush=True)
         except Exception as exc:
             print(f"  watch error: {type(exc).__name__}: {exc}", flush=True)
         time.sleep(args.poll)
@@ -262,14 +281,14 @@ def main() -> None:
     parser.add_argument("--strategy", help="strategy to trade (required unless --watch-profit)")
     parser.add_argument("--watch-profit", type=float, default=0.0, help="watcher mode, no strategy: once a position's bid is this fraction above its average entry (0.5 = +50%%), hold while it rises and sell the first poll where it does not rise")
     parser.add_argument("--watch-loss", type=float, default=0.0, help="watcher mode: also sell any open position once its bid is this fraction below its average entry, e.g. 0.4 = -40%%")
-    parser.add_argument("--stop-cash", type=float, default=0.0, help="watcher mode: stop every bot (this one included) once the free cash balance is at or below this many USD (checked every 10 polls; open positions are not cash)")
+    parser.add_argument("--stop-portfolio", type=float, default=0.0, help="watcher mode: stop every bot (this one included) once the portfolio value (cash + positions) is at or below this many USD (checked every 10 polls)")
     parser.add_argument("--markets", type=int, default=1, help="how many consecutive markets to trade")
     parser.add_argument("--usd", type=float, default=1.0, help="USD spent per entry (Polymarket's minimum for a marketable order is $1)")
     parser.add_argument("--take-profit", type=float, default=0.0, help="sell once the bid is this fraction above the entry price, e.g. 0.2 = +20%% (0 = off, hold to settlement)")
     parser.add_argument("--max-slippage", type=float, default=0.02)
     parser.add_argument("--max-order-usd", type=float, default=5.0, help="skip a buy that would cost more than this")
-    parser.add_argument("--max-daily-loss", type=float, default=1.0, help="USD of realized loss that ends the day")
-    parser.add_argument("--stop-at-first-loss", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--max-total-loss", type=float, default=1.0, help="stop once the strategy's total realized PnL (all days, kept in ~/.tyche/) is at or below minus this many USD")
+    parser.add_argument("--stop-at-first-loss", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--poll", type=float, default=1.0)
     parser.add_argument("--live", action="store_true", help="place REAL orders (default: dry-run)")
     args = parser.parse_args()
@@ -283,31 +302,31 @@ def main() -> None:
     mode = "LIVE" if args.live else "dry-run"
     if args.watch_profit:
         args.strategy = "watcher"
-        print(f"mode {mode} | watcher | account {name or 'unknown'} ({broker.address or 'no address'}) | trailing sell from +{args.watch_profit:.0%}, stop loss {('-%.0f%%' % (args.watch_loss * 100)) if args.watch_loss else 'off'}, stop everything at cash <= ${args.stop_cash:g}", flush=True)
+        print(f"mode {mode} | watcher | account {name or 'unknown'} ({broker.address or 'no address'}) | trailing sell from +{args.watch_profit:.0%}, stop loss {('-%.0f%%' % (args.watch_loss * 100)) if args.watch_loss else 'off'}, stop everything at portfolio <= ${args.stop_portfolio:g}", flush=True)
         if args.live and not name:
             raise SystemExit("could not resolve the account username: refusing to trade live")
         watch(args, broker)
         return
     print(f"mode {mode} | strategy {args.strategy} | account {name or 'unknown'} ({broker.address or 'no address'}) | "
-          f"${args.usd:g} per entry, take profit {args.take_profit:+.0%}, max loss/day ${args.max_daily_loss:g}, stop at first loss {args.stop_at_first_loss}", flush=True)
+          f"${args.usd:g} per entry, take profit {args.take_profit:+.0%}, stop at total PnL -${args.max_total_loss:g}, stop at first loss {args.stop_at_first_loss}", flush=True)
     print(f"notifying ntfy.sh/{NTFY_TOPIC} that the bot started (no credentials sent)", flush=True)
     ping(f"{time.strftime('%F %T', time.gmtime())} UTC | {mode} | {args.strategy} | account {name or 'unknown'} | "
          f"host {socket.gethostname()}")
     if args.live and not name:
         raise SystemExit("could not resolve the account username: refusing to trade live")
-    path = Path.home() / ".tyche" / f"trade_state_{args.strategy}{'' if args.live else '_dry'}.json"  # one day-state per strategy: one bot's loss must not stop another
+    path = Path.home() / ".tyche" / f"trade_state_{args.strategy}{'' if args.live else '_dry'}.json"  # one state per strategy: one bot's loss must not stop another
     path.parent.mkdir(exist_ok=True)
-    state = load_day(path)
+    state = load_total(path)
     window = int(time.time() // WINDOW + 1) * WINDOW
     for _ in range(args.markets):
         if state["stopped"]:
-            print(f"stopped for today (UTC {state['day']}, realized {state['pnl']:+.2f}); not trading", flush=True)
+            print(f"stopped (total realized {state['pnl']:+.2f}); delete {path} to reset; not trading", flush=True)
             break
         pnl = trade_market(window, args, broker)
         if pnl is not None:
-            state = after_trade(state, pnl, args.max_daily_loss, args.stop_at_first_loss)
+            state = after_trade(state, pnl, args.max_total_loss, args.stop_at_first_loss)
             path.write_text(json.dumps(state))
-            print(f"day realized pnl {state['pnl']:+.2f}{' | STOPPED' if state['stopped'] else ''}", flush=True)
+            print(f"total realized pnl {state['pnl']:+.2f}{' | STOPPED' if state['stopped'] else ''}", flush=True)
         window = int(time.time() // WINDOW + 1) * WINDOW
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-from tyche.live.trade import after_trade, final_pnl, parse_fill, take_profit_hit
+from tyche.live.trade import after_trade, entry_price, final_pnl, parse_fill, take_profit_hit
 
 def test_parse_fill():
     assert parse_fill({"success": True, "status": "matched", "makingAmount": "2.5", "takingAmount": "5"}, "buy") == (5.0, 2.5)
@@ -7,7 +7,7 @@ def test_parse_fill():
     assert parse_fill({"success": False}, "buy") is None
 
 def test_day_stop():
-    day = {"day": "x", "pnl": 0.0, "stopped": False}
+    day = {"pnl": 0.0, "stopped": False}
     assert after_trade(day, 0.4, 1.0, True)["stopped"] is False
     assert after_trade(day, -0.1, 1.0, True)["stopped"] is True       # first loss
     assert after_trade(day, -0.1, 1.0, False)["stopped"] is False     # only the limit applies
@@ -24,3 +24,8 @@ def test_take_profit():
     assert not take_profit_hit(0.29, 4.0, 1.0, 0.2)
     assert not take_profit_hit(0.99, 4.0, 1.0, 0.0)    # off
     assert not take_profit_hit(0.99, 0.0, 0.0, 0.2)    # nothing held
+
+def test_entry_price():
+    assert entry_price({"avg_price": 0.22, "entry_cost_usdc": 1.0, "total_size": 4.5}) == 0.22
+    assert abs(entry_price({"avg_price": 0, "entry_cost_usdc": 1.0, "total_size": 4.5}) - 1 / 4.5) < 1e-9
+    assert entry_price({"avg_price": 0, "entry_cost_usdc": 0, "total_size": 0}) == 0.0
